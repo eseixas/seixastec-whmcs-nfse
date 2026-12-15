@@ -33,10 +33,10 @@ class NfseDiagnostico
                 : ['ok' => false, 'msg' => 'DNS falhou - teste TCP ignorado'];
         }
 
-        $r['https_producao']    = $this->https('https://sefin.nfse.gov.br/SefinNacional/', false);
+        $r['https_producao']    = $this->https('https://sefin.nfse.gov.br/v2/', false);
         $r['https_homologacao'] = $this->https('https://sefin.producaorestrita.nfse.gov.br/SefinNacional/', false);
 
-        $r['ssl_producao']    = $this->https('https://sefin.nfse.gov.br/SefinNacional/', true);
+        $r['ssl_producao']    = $this->https('https://sefin.nfse.gov.br/v2/', true);
         $r['ssl_homologacao'] = $this->https('https://sefin.producaorestrita.nfse.gov.br/SefinNacional/', true);
 
         return $r;

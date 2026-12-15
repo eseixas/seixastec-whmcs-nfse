@@ -8,7 +8,7 @@ if (!defined("WHMCS")) { die("This file cannot be accessed directly"); }
  *
  * Ambientes:
  *   Producao Restrita: https://sefin.producaorestrita.nfse.gov.br/SefinNacional/
- *   Producao:          https://sefin.nfse.gov.br/SefinNacional/
+ *   Producao:          https://sefin.nfse.gov.br/v2/
  *
  * Referencia: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/apis-prod-restrita-e-producao
  */
@@ -494,8 +494,8 @@ class NfseService
             $ambiente    = (strpos($ambienteRaw, '=') !== false)
                 ? trim(explode('=', $ambienteRaw)[0]) : trim($ambienteRaw);
             $baseUrl   = ($ambiente === 'producao' || $ambiente === 'Producao')
-                ? 'https://sefin.nfse.gov.br/SefinNacional/'
-                : 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional/';
+                ? NfseApiClient::URL_PRODUCAO
+                : NfseApiClient::URL_PRODUCAO_RESTRITA;
             $debugUrl  = 'debug_cancel_url_' . $invoiceId . '.txt';
             $this->debugWrite($debugUrl, "Ambiente: {$ambiente}\n" .
                 "URL: {$baseUrl}nfse/{$chaveUrl}/eventos\n" .

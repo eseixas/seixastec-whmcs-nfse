@@ -12,11 +12,11 @@ if (!defined("WHMCS")) { die("This file cannot be accessed directly"); }
  *
  * Ambientes:
  *   Producao Restrita: https://sefin.producaorestrita.nfse.gov.br/SefinNacional/
- *   Producao:          https://sefin.nfse.gov.br/SefinNacional/
+ *   Producao:          https://sefin.nfse.gov.br/v2/ (leiaute 1.02; /SefinNacional/ so aceita 1.01)
  */
 class NfseApiClient
 {
-    const URL_PRODUCAO          = 'https://sefin.nfse.gov.br/SefinNacional/';
+    const URL_PRODUCAO          = 'https://sefin.nfse.gov.br/v2/';
     const URL_PRODUCAO_RESTRITA = 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional/';
 
     private $baseUrl;

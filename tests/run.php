@@ -217,6 +217,8 @@ check(str_contains($xmlBr, 'Plano Cloud'), 'DPS leva descricao do item');
 check(!str_contains($xmlBr, 'interno'), 'DPS nao leva notes da fatura');
 check(str_contains($xmlBr, '<pTotTribSN>'), 'DPS SN contem pTotTribSN');
 check(str_contains($xmlBr, 'versao="1.02"'), 'DPS usa leiaute 1.02');
+require_once dirname(__DIR__) . '/modules/addons/nfse_nacional/lib/NfseApiClient.php';
+check(NfseApiClient::URL_PRODUCAO === 'https://sefin.nfse.gov.br/v2/', 'Producao usa endpoint v2 (unico que aceita 1.02)');
 check(str_contains($xmlBr, '<tpEmit>1</tpEmit><finNFSe>0</finNFSe><cLocEmi>'), 'DPS informa finNFSe na ordem do XSD');
 check(str_contains($xmlBr, '</toma><indDest>0</indDest><serv>'), 'DPS informa indDest apos toma');
 check(str_contains($xmlBr, '</cNBS><xDescServ>'), 'cServ: cNBS antes de xDescServ');
