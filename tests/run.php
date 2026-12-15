@@ -231,7 +231,8 @@ check(str_contains($xmlNao, '</valores><IBSCBS><cIndOp>100301</cIndOp><valores><
 $imune = new NfseXmlBuilder(array_merge($cfg, ['ibscbs_cst' => '410', 'ibscbs_cclasstrib' => '410999']));
 $ibsImune = $imune->buildIbsCbsXml();
 check(!str_contains($ibsImune, 'cIndOp') && !str_contains($ibsImune, 'gIBSCBS'), 'CST sem tributacao omite cIndOp e gIBSCBS');
-foreach ([['ibscbs_cst' => '410'], ['ibscbs_cst' => '00'], ['ibscbs_cindop' => '1003011']] as $ruim) {
+foreach ([['ibscbs_cst' => '410'], ['ibscbs_cst' => '00'], ['ibscbs_cindop' => '1003011'],
+          ['ibscbs_cst' => '0'], ['ibscbs_cclasstrib' => '0'], ['ibscbs_cindop' => '0']] as $ruim) {
     try {
         (new NfseXmlBuilder(array_merge($cfg, $ruim)))->buildIbsCbsXml();
         check(false, 'config IBS/CBS invalida rejeitada: ' . json_encode($ruim));

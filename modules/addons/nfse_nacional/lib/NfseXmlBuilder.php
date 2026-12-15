@@ -285,9 +285,14 @@ class NfseXmlBuilder
      */
     public function buildIbsCbsXml(): string
     {
-        $cst        = trim((string)($this->config['ibscbs_cst'] ?? '')) ?: '000';
-        $cClassTrib = trim((string)($this->config['ibscbs_cclasstrib'] ?? '')) ?: '000001';
-        $cIndOp     = trim((string)($this->config['ibscbs_cindop'] ?? '')) ?: '100301';
+        // Padrao so para campo vazio: '0' e invalido e deve ser recusado, nao trocado.
+        $cfg = function ($key, $padrao) {
+            $v = trim((string)($this->config[$key] ?? ''));
+            return $v === '' ? $padrao : $v;
+        };
+        $cst        = $cfg('ibscbs_cst', '000');
+        $cClassTrib = $cfg('ibscbs_cclasstrib', '000001');
+        $cIndOp     = $cfg('ibscbs_cindop', '100301');
         if (!preg_match('/^\d{3}$/', $cst) || !preg_match('/^\d{6}$/', $cClassTrib) || !preg_match('/^\d{6}$/', $cIndOp)) {
             throw new \Exception('Configuracao IBS/CBS invalida: CST deve ter 3 digitos, cClassTrib e cIndOp 6 digitos.');
         }

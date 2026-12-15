@@ -5,7 +5,7 @@
 Correções da revisão de código (Codex) sobre a 1.8.0.
 
 - **Tomador estrangeiro:** o país é verificado antes do tamanho do documento. Um VAT/NIF estrangeiro com 11 ou 14 dígitos (agora possível com o fallback para o Tax ID nativo) não é mais enviado como `<CPF>`/`<CNPJ>`.
-- **IBS/CBS:** a emissão é recusada, antes de assinar e enviar, quando CST não tem 3 dígitos, cClassTrib/cIndOp não têm 6 dígitos ou o cClassTrib não começa pelo CST. Antes, valores malformados eram completados com zeros.
+- **IBS/CBS:** a emissão é recusada, antes de assinar e enviar (inclusive para o valor `0`), quando CST não tem 3 dígitos, cClassTrib/cIndOp não têm 6 dígitos ou o cClassTrib não começa pelo CST. Antes, valores malformados eram completados com zeros.
 - **Script de teste:** XML e resposta são gravados no diretório de debug protegido do addon (0700, fora do webroot), não mais em `/tmp`.
 - **Testes:** o corte de 2027 usa o fuso de Brasília, como o builder. Novos casos para configuração IBS/CBS inválida e VAT estrangeiro.
 
