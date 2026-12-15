@@ -216,6 +216,21 @@ check(str_contains($xmlBr, '<cMun>3106200</cMun>'), 'tomador BR em BH usa IBGE d
 check(str_contains($xmlBr, 'Plano Cloud'), 'DPS leva descricao do item');
 check(!str_contains($xmlBr, 'interno'), 'DPS nao leva notes da fatura');
 check(str_contains($xmlBr, '<pTotTribSN>'), 'DPS SN contem pTotTribSN');
+check(str_contains($xmlBr, 'versao="1.02"'), 'DPS usa leiaute 1.02');
+check(str_contains($xmlBr, '<tpEmit>1</tpEmit><finNFSe>0</finNFSe><cLocEmi>'), 'DPS informa finNFSe na ordem do XSD');
+check(str_contains($xmlBr, '</toma><indDest>0</indDest><serv>'), 'DPS informa indDest apos toma');
+check(str_contains($xmlBr, '</cNBS><xDescServ>'), 'cServ: cNBS antes de xDescServ');
+// SN: IBSCBS obrigatorio a partir da competencia 2027 (dCompet vem do relogio).
+$snEm2027 = date('Y-m-d', time() - 600) >= '2027-01-01';
+check(str_contains($xmlBr, '<IBSCBS>') === $snEm2027, 'SN envia IBSCBS somente a partir de 2027');
+
+$naoOpt = new NfseXmlBuilder(array_merge($cfg, ['optante_simples' => 'Nao Optante']));
+$xmlNao = $naoOpt->buildDps($invoice, $br, 1);
+check(str_contains($xmlNao, '</valores><IBSCBS><cIndOp>100301</cIndOp><valores><trib><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS/></trib></valores></IBSCBS></infDPS>'),
+    'nao optante envia IBSCBS padrao apos valores');
+$imune = new NfseXmlBuilder(array_merge($cfg, ['ibscbs_cst' => '410', 'ibscbs_cclasstrib' => '410999']));
+$ibsImune = $imune->buildIbsCbsXml();
+check(!str_contains($ibsImune, 'cIndOp') && !str_contains($ibsImune, 'gIBSCBS'), 'CST sem tributacao omite cIndOp e gIBSCBS');
 
 $us = $br;
 $us['country'] = 'US';

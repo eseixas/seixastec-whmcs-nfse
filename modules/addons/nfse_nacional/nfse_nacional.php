@@ -2,9 +2,9 @@
 /**
  * NFSE Nacional - Addon WHMCS
  * Emissao de Nota Fiscal de Servico Eletronica
- * Padrao: NFSe Nacional SPED v1.00 | API REST SefinNacional
+ * Padrao: NFSe Nacional SPED v1.02 | API REST SefinNacional
  *
- * @version 1.7.6
+ * @version 1.8.0
  */
 
 if (!defined("WHMCS")) {
@@ -19,8 +19,8 @@ function nfse_nacional_config()
 {
     return [
         'name'        => 'NFSE Nacional',
-        'description' => 'Emissao de NFS-e via API REST NFSe Nacional (SefinNacional SPED v1.00)',
-        'version'     => '1.7.6',
+        'description' => 'Emissao de NFS-e via API REST NFSe Nacional (SefinNacional SPED v1.02)',
+        'version'     => '1.8.0',
         'author'      => '',
         'language'    => 'portuguese-br',
         'fields'      => [
@@ -97,6 +97,27 @@ function nfse_nacional_config()
                 'Size'         => '20',
                 'Default'      => '115023000',
                 'Description'  => 'Nomenclatura Brasileira de Servicos (cNBS). Fallback global quando nao configurado por produto.',
+            ],
+            'ibscbs_cst' => [
+                'FriendlyName' => 'IBS/CBS - CST',
+                'Type'         => 'text',
+                'Size'         => '5',
+                'Default'      => '000',
+                'Description'  => 'Situacao tributaria IBS/CBS (3 digitos). 000 = tributacao integral. Enviado para nao optantes e, a partir de 2027, para o Simples Nacional.',
+            ],
+            'ibscbs_cclasstrib' => [
+                'FriendlyName' => 'IBS/CBS - cClassTrib',
+                'Type'         => 'text',
+                'Size'         => '8',
+                'Default'      => '000001',
+                'Description'  => 'Classificacao tributaria IBS/CBS (6 digitos, deve comecar pelo CST). 000001 = tributado integralmente.',
+            ],
+            'ibscbs_cindop' => [
+                'FriendlyName' => 'IBS/CBS - cIndOp',
+                'Type'         => 'text',
+                'Size'         => '8',
+                'Default'      => '100301',
+                'Description'  => 'Indicador da operacao (Anexo VII/VIII). 100301 = demais servicos, local do adquirente (itens 01.xx).',
             ],
             'perc_trib_sn' => [
                 'FriendlyName' => 'Percentual Total de Tributos SN (%)',
@@ -308,7 +329,7 @@ function nfse_nacional_activate()
     try {
         nfse_nacional_ensure_schema();
 
-        return ['status' => 'success', 'description' => 'Addon NFSE Nacional v1.7.6 instalado com sucesso!'];
+        return ['status' => 'success', 'description' => 'Addon NFSE Nacional v1.8.0 instalado com sucesso!'];
     } catch (\Exception $e) {
         return ['status' => 'error', 'description' => 'Erro: ' . $e->getMessage()];
     }

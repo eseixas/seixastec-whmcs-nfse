@@ -1,6 +1,6 @@
 # NFSe Nacional — Addon WHMCS v1.7.6
 
-Addon para emissão de **NFS-e Padrão Nacional** (SefinNacional SPED v1.00) diretamente pelo WHMCS, via API REST com autenticação mTLS (certificado digital A1 ICP-Brasil).
+Addon para emissão de **NFS-e Padrão Nacional** (SefinNacional SPED v1.02) diretamente pelo WHMCS, via API REST com autenticação mTLS (certificado digital A1 ICP-Brasil).
 
 ---
 
@@ -121,7 +121,7 @@ modules/addons/nfse_nacional/
 └── lib/
     ├── NfseApiClient.php      ← Cliente REST SefinNacional (mTLS direto)
     ├── NfsePdfGenerator.php   ← Geração do DANFSe PDF com QR-Code oficial
-    ├── NfseXmlBuilder.php     ← Geração do XML DPS (SPED v1.00)
+    ├── NfseXmlBuilder.php     ← Geração do XML DPS (SPED v1.02)
     ├── NfseSigner.php         ← Assinatura RSA-SHA256 + C14N Exclusive WithComments
     ├── NfseService.php        ← Orquestra emissão, consulta e lógica de negócio
     ├── NfseController.php     ← Interface admin (dashboard, produtos, exportar etc.)
@@ -159,6 +159,7 @@ Tabelas criadas automaticamente na primeira carga:
 - O certificado digital **não deve ser versionado**. Novos uploads gravam fora do webroot (`{ROOTDIR}/../nfse_nacional_data` por padrão). O diretório legado `certs/` continua só para leitura.
 - A senha do certificado é gravada com `encrypt()` / `decrypt()` do WHMCS. O formato legado continua apenas para leitura/migração.
 - Configuração por produto aplica-se a itens de fatura do tipo **Hosting** (`tblhosting.packageid`). Não use o `relid` da fatura como ID de produto.
+- Reforma Tributária (leiaute DPS 1.02 / NT 009): a DPS envia `finNFSe`, `indDest` e o grupo `IBSCBS` (`cIndOp`, `CST`, `cClassTrib`), configuráveis em *IBS/CBS - CST/cClassTrib/cIndOp* (padrão `000`/`000001`/`100301`). Não optante envia sempre; optante do Simples Nacional envia a partir da competência 01/01/2027. Para tomador no exterior (exportação) ajuste CST/cClassTrib/cIndOp com seu contador.
 - Simples Nacional envia `pTotTribSN`. Não optante envia o grupo `pTotTrib` (sem `pTotTribSN`). Tomador no exterior usa `endExt`.
 - A discriminação da nota (`xDescServ`) vem dos **itens da fatura**, não do campo Notes.
 - Retry de emissão reutiliza o mesmo número de DPS quando a nota ainda não está `emitida` (exceto após cancelamento).

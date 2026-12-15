@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.8.0] - 2026-12-15
+
+### Reforma Tributária (IBS/CBS) — regra de 2027
+
+- DPS migrada para o leiaute **1.02** (XSD oficial de 08/12/2026, NT SE/CGNFS-e 009): `versao="1.02"`, `finNFSe` (0 = regular) e `indDest` (0 = destinatário é o tomador).
+- Novo grupo `IBSCBS` com `cIndOp`, `CST`, `cClassTrib` e `gIBSCBS`. Enviado sempre para não optante e, para optante do Simples Nacional, a partir da competência **01/01/2027** (leiaute: "para optantes do Simples Nacional, os grupos IBSCBS só serão obrigatórios a partir de 2027").
+- Novas configurações `IBS/CBS - CST`, `IBS/CBS - cClassTrib`, `IBS/CBS - cIndOp` (padrão `000`/`000001`/`100301`, Anexo VIII para item 01.08 / NBS 1.1502.30.00).
+
+### Corrigido
+
+- `cServ`: `cNBS` passa a vir antes de `xDescServ`, como exige o XSD.
+- Tomador no exterior: `xBairro` (obrigatório no XSD) passa a ser enviado também com `endExt`.
+
 ## [1.7.6] - 2026-11-07
 
 ### Corrigido

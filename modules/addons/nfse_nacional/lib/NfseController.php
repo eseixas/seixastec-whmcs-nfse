@@ -1468,7 +1468,7 @@ class NfseController
         $l       = $this->modulelink;
         $current = $_GET['action'] ?? '';
 
-        echo '<h2><i class="fa fa-file-text-o"></i> NFSE Nacional <small>NFSe Nacional SPED v1.00</small></h2>';
+        echo '<h2><i class="fa fa-file-text-o"></i> NFSE Nacional <small>NFSe Nacional SPED v1.02</small></h2>';
         echo '<ul class="nav nav-pills" style="margin-bottom:15px;">';
 
         $items = [
