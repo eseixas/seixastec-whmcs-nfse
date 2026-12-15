@@ -285,9 +285,15 @@ class NfseXmlBuilder
      */
     public function buildIbsCbsXml(): string
     {
-        $cst        = str_pad(preg_replace('/\D/', '', (string)($this->config['ibscbs_cst'] ?? '')) ?: '000', 3, '0', STR_PAD_LEFT);
-        $cClassTrib = str_pad(preg_replace('/\D/', '', (string)($this->config['ibscbs_cclasstrib'] ?? '')) ?: '000001', 6, '0', STR_PAD_LEFT);
-        $cIndOp     = str_pad(preg_replace('/\D/', '', (string)($this->config['ibscbs_cindop'] ?? '')) ?: '100301', 6, '0', STR_PAD_LEFT);
+        $cst        = trim((string)($this->config['ibscbs_cst'] ?? '')) ?: '000';
+        $cClassTrib = trim((string)($this->config['ibscbs_cclasstrib'] ?? '')) ?: '000001';
+        $cIndOp     = trim((string)($this->config['ibscbs_cindop'] ?? '')) ?: '100301';
+        if (!preg_match('/^\d{3}$/', $cst) || !preg_match('/^\d{6}$/', $cClassTrib) || !preg_match('/^\d{6}$/', $cIndOp)) {
+            throw new \Exception('Configuracao IBS/CBS invalida: CST deve ter 3 digitos, cClassTrib e cIndOp 6 digitos.');
+        }
+        if (strpos($cClassTrib, $cst) !== 0) {
+            throw new \Exception('Configuracao IBS/CBS invalida: cClassTrib ' . $cClassTrib . ' deve comecar pelo CST ' . $cst . '.');
+        }
         // shortcut: lista fixa de CST sem tributacao (ind_gIBSCBS = 0); consultar a calculadora se usar outros CST.
         $tributado  = !in_array($cst, array('400', '410', '820'), true);
 
@@ -382,19 +388,20 @@ class NfseXmlBuilder
         $raw    = trim($client['tax_id'] ?? '');
         $digits = preg_replace('/\D/', '', $raw);
 
-        if (strlen($digits) === 14) {
-            return array('tipo' => 'cnpj', 'valor' => $digits);
-        }
-        if (strlen($digits) === 11) {
-            return array('tipo' => 'cpf', 'valor' => $digits);
-        }
-
+        // Pais primeiro: VAT estrangeiro com 11/14 digitos nao e CPF/CNPJ.
         if (!self::isClienteBrasileiro($client)) {
             $nif = preg_replace('/[^a-zA-Z0-9]/', '', $raw);
             if ($nif !== '') {
                 return array('tipo' => 'nif', 'valor' => substr($nif, 0, 40));
             }
             return array('tipo' => 'cnaonif', 'valor' => '0');
+        }
+
+        if (strlen($digits) === 14) {
+            return array('tipo' => 'cnpj', 'valor' => $digits);
+        }
+        if (strlen($digits) === 11) {
+            return array('tipo' => 'cpf', 'valor' => $digits);
         }
 
         return array('tipo' => 'invalido', 'valor' => '');

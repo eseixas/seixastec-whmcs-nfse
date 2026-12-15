@@ -221,7 +221,7 @@ check(str_contains($xmlBr, '<tpEmit>1</tpEmit><finNFSe>0</finNFSe><cLocEmi>'), '
 check(str_contains($xmlBr, '</toma><indDest>0</indDest><serv>'), 'DPS informa indDest apos toma');
 check(str_contains($xmlBr, '</cNBS><xDescServ>'), 'cServ: cNBS antes de xDescServ');
 // SN: IBSCBS obrigatorio a partir da competencia 2027 (dCompet vem do relogio).
-$snEm2027 = date('Y-m-d', time() - 600) >= '2027-01-01';
+$snEm2027 = (new DateTime('@' . (time() - 600)))->setTimezone(new DateTimeZone('America/Sao_Paulo'))->format('Y-m-d') >= '2027-01-01';
 check(str_contains($xmlBr, '<IBSCBS>') === $snEm2027, 'SN envia IBSCBS somente a partir de 2027');
 
 $naoOpt = new NfseXmlBuilder(array_merge($cfg, ['optante_simples' => 'Nao Optante']));
@@ -231,6 +231,19 @@ check(str_contains($xmlNao, '</valores><IBSCBS><cIndOp>100301</cIndOp><valores><
 $imune = new NfseXmlBuilder(array_merge($cfg, ['ibscbs_cst' => '410', 'ibscbs_cclasstrib' => '410999']));
 $ibsImune = $imune->buildIbsCbsXml();
 check(!str_contains($ibsImune, 'cIndOp') && !str_contains($ibsImune, 'gIBSCBS'), 'CST sem tributacao omite cIndOp e gIBSCBS');
+foreach ([['ibscbs_cst' => '410'], ['ibscbs_cst' => '00'], ['ibscbs_cindop' => '1003011']] as $ruim) {
+    try {
+        (new NfseXmlBuilder(array_merge($cfg, $ruim)))->buildIbsCbsXml();
+        check(false, 'config IBS/CBS invalida rejeitada: ' . json_encode($ruim));
+    } catch (Exception $e) {
+        check(true, 'config IBS/CBS invalida rejeitada: ' . json_encode($ruim));
+    }
+}
+$it = $br;
+$it['country'] = 'IT';
+$it['tax_id'] = 'IT 12345678901';
+$xmlIt = $builder->buildDps($invoice, $it, 1);
+check(str_contains($xmlIt, '<NIF>IT12345678901</NIF>') && !str_contains($xmlIt, '<CPF>'), 'VAT estrangeiro de 11 digitos vai como NIF, nao CPF');
 
 $us = $br;
 $us['country'] = 'US';
