@@ -8,6 +8,10 @@
 - Novo grupo `IBSCBS` com `cIndOp`, `CST`, `cClassTrib` e `gIBSCBS`. Enviado sempre para não optante e, para optante do Simples Nacional, a partir da competência **01/01/2027** (leiaute: "para optantes do Simples Nacional, os grupos IBSCBS só serão obrigatórios a partir de 2027").
 - Novas configurações `IBS/CBS - CST`, `IBS/CBS - cClassTrib`, `IBS/CBS - cIndOp` (padrão `000`/`000001`/`100301`, Anexo VIII para item 01.08 / NBS 1.1502.30.00).
 
+### Alterado
+
+- Padrões de serviço passam a ser de hospedagem (item 01.03, `cTribNac 010302`, NBS `115061000`), conforme CNAE 63.11-9-00. O padrão anterior (`010801`/`115023000`) era o de confecção de páginas web. Instalações com os campos já preenchidos não mudam.
+
 ### Corrigido
 
 - `cServ`: `cNBS` passa a vir antes de `xDescServ`, como exige o XSD.

@@ -1131,10 +1131,10 @@ class NfseController
         }
 
         // Defaults do addon
-        $defItem   = $this->config['item_lista_servico'] ?? '01.08';
+        $defItem   = $this->config['item_lista_servico'] ?? '01.03';
         $defMun    = $this->config['codigo_tributacao_municipio'] ?? '';
-        $defNac    = $this->config['codigo_tributacao_nacional'] ?? '010801';
-        $defNbs    = $this->config['codigo_nbs'] ?? '115023000';
+        $defNac    = $this->config['codigo_tributacao_nacional'] ?? '010302';
+        $defNbs    = $this->config['codigo_nbs'] ?? '115061000';
         ?>
         <div class="panel panel-default">
             <div class="panel-heading">

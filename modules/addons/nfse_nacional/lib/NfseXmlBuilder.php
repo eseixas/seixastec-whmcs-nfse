@@ -96,13 +96,13 @@ class NfseXmlBuilder
         }
         $cTribNac = !empty($prodCfg->codigo_tributacao_nacional)
             ? $prodCfg->codigo_tributacao_nacional
-            : ($this->config['codigo_tributacao_nacional'] ?? '010801');
+            : ($this->config['codigo_tributacao_nacional'] ?? '010302');
         $cTribMun = !empty($prodCfg->codigo_tributacao_municipio)
             ? $prodCfg->codigo_tributacao_municipio
             : ($this->config['codigo_tributacao_municipio'] ?? '001');
         $cNbs = !empty($prodCfg->codigo_nbs)
             ? $prodCfg->codigo_nbs
-            : ($this->config['codigo_nbs'] ?? '115023000');
+            : ($this->config['codigo_nbs'] ?? '115061000');
         $xDescServ  = $this->buildDiscriminacao($invoice);
         
         $rawRet = $this->dropdownVal($this->config['tp_ret_issqn'] ?? 'Nao retido');
@@ -281,7 +281,7 @@ class NfseXmlBuilder
 
     /**
      * Grupo IBSCBS da DPS (CST, cClassTrib e cIndOp vindos da configuracao).
-     * Padrao 000/000001/100301 = tributacao integral, local do adquirente (Anexo VIII, item 01.08).
+     * Padrao 000/000001/100301 = tributacao integral, local do adquirente (Anexo VIII; vale para itens 01.01-01.04, 01.06, 01.08, 08.02 online).
      */
     public function buildIbsCbsXml(): string
     {
