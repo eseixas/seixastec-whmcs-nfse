@@ -15,6 +15,7 @@
 ### Corrigido
 
 - `cServ`: `cNBS` passa a vir antes de `xDescServ`, como exige o XSD.
+- CPF/CNPJ do tomador: sem o campo personalizado CPF/CNPJ, passa a usar o Tax ID nativo do perfil do cliente (`tblclients.tax_id`), que antes era descartado.
 - Tomador no exterior: `xBairro` (obrigatório no XSD) passa a ser enviado também com `endExt`.
 
 ## [1.7.6] - 2026-11-07
