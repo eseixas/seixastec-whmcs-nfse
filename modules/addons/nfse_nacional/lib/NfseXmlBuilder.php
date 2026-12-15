@@ -187,18 +187,12 @@ class NfseXmlBuilder
     }
 
     /**
-     * Gera XML de evento de cancelamento
-     * POST /nfse/{chaveAcesso}/cancelamento
-     */
-    /**
-     * @param string $nNFSe    Numero sequencial da NFS-e (ex: "1")
-     * @param string $chaveAcesso  Id completo do infNFSe (ex: "NFS31062...")
-     * @param string $nDFSe    Numero do protocolo de autorizacao (ex: "1095576")
-     */
-    /**
-     * @param string $nNFSe       Numero sequencial da NFS-e (ex: "9")
-     * @param string $chaveAcesso Chave completa incluindo prefixo NFS (ex: "NFS31062...")
-     * @param string $nDFSe       Protocolo de autorizacao (ex: "1095584")
+     * Pedido de registro do evento de cancelamento (pedRegEvento 1.02).
+     * POST /nfse/{chave}/eventos
+     *
+     * @param string $nNFSe       Numero da NFS-e (usado so se nao houver chave)
+     * @param string $chaveAcesso Chave de acesso, com ou sem prefixo "NFS"
+     * @param string $nDFSe       Nao usado no leiaute 1.02; mantido pela assinatura publica
      */
     public function buildCancelamento($nNFSe, $chaveAcesso = '', $nDFSe = '')
     {
@@ -208,37 +202,30 @@ class NfseXmlBuilder
         $tpAmb   = ($ambNorm2 === 'producao' || $ambNorm2 === 'Producao') ? '1' : '2';
         $dhEvento = date('Y-m-d\TH:i:sP', time() - 30);
 
-        // chave SEM prefixo NFS - 50 digitos (formato correto para o XML e para a URL)
+        // Chave SEM prefixo NFS: 50 posicoes; no leiaute 1.02 pode ter letras
         $chaveRaw = $chaveAcesso ?: $nNFSe;
-        // Remove prefixo NFS se presente
-        $chaveSemNFS = preg_match('/^NFS(.{50})$/i', $chaveRaw, $mx) ? $mx[1] : $chaveRaw;
-        // Garante 50 chars
-        $chaveSemNFS = str_pad(substr($chaveSemNFS, -50), 50, '0', STR_PAD_LEFT);
+        $chave    = preg_match('/^NFS(.{50})$/i', $chaveRaw, $mx) ? $mx[1] : $chaveRaw;
+        if (!preg_match('/^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]\z/', $chave)) {
+            throw new \Exception('Chave de acesso invalida para cancelamento: ' . $chaveRaw);
+        }
 
-        // Id formato: "ID" + tpEvento(6) + chNFSe(50) + nSeqEvento(2) = 60 chars
-        $idCancel = 'ID110111' . $chaveSemNFS . '01';
-
-        // nProt = protocolo de autorizacao (nDFSe)
-        $protocolo = !empty($nDFSe) ? $nDFSe : $nNFSe;
-
+        // Pedido de registro de evento (leiaute 1.02, pedRegEvento_v1.02.xsd)
+        // Id = "PRE" + chave(50) + tipo do evento(6); 101101 = cancelamento
         $x = '<?xml version="1.0" encoding="UTF-8"?>';
-        $x .= '<evCancNFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">';
-        $x .= '<infEvento Id="' . $idCancel . '">';
-        $x .= '<cOrgao>99</cOrgao>';
+        $x .= '<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">';
+        $x .= '<infPedReg Id="PRE' . $chave . '101101">';
         $x .= '<tpAmb>' . $tpAmb . '</tpAmb>';
-        $x .= '<CNPJ>' . $cnpj . '</CNPJ>';
-        $x .= '<chNFSe>' . htmlspecialchars($chaveSemNFS, ENT_QUOTES, 'UTF-8') . '</chNFSe>';
+        $x .= '<verAplic>1.00</verAplic>';
         $x .= '<dhEvento>' . $dhEvento . '</dhEvento>';
-        $x .= '<nSeqEvento>1</nSeqEvento>';
-        $x .= '<tpEvento>110111</tpEvento>';
-        $x .= '<verEvento>1.00</verEvento>';
-        $x .= '<detEvento versao="1.00">';
-        $x .= '<descEvento>Cancelamento</descEvento>';
-        $x .= '<nProt>' . htmlspecialchars($protocolo, ENT_QUOTES, 'UTF-8') . '</nProt>';
-        $x .= '<xJust>Cancelamento solicitado pelo prestador do servico</xJust>';
-        $x .= '</detEvento>';
-        $x .= '</infEvento>';
-        $x .= '</evCancNFSe>';
+        $x .= '<CNPJAutor>' . $cnpj . '</CNPJAutor>';
+        $x .= '<chNFSe>' . $chave . '</chNFSe>';
+        $x .= '<e101101>';
+        $x .= '<xDesc>Cancelamento de NFS-e</xDesc>';
+        $x .= '<cMotivo>9</cMotivo>'; // 9 = Outros
+        $x .= '<xMotivo>Cancelamento solicitado pelo prestador do servico</xMotivo>';
+        $x .= '</e101101>';
+        $x .= '</infPedReg>';
+        $x .= '</pedRegEvento>';
 
         return $x;
     }

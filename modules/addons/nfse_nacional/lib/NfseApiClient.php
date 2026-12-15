@@ -69,7 +69,23 @@ class NfseApiClient
         $bodyB64   = base64_encode($bodyGzip);
         $bodyJson  = json_encode(array('dpsXmlGZipB64' => $bodyB64));
 
-        return $this->post($endpoint, $bodyJson, 'application/json', false);
+        $result = $this->post($endpoint, $bodyJson, 'application/json', false);
+        // Sucesso so com a NFS-e autorizada em maos (proxy/HTML/corpo vazio com 2xx nao contam)
+        if ($result['success'] && empty($result['nfse_xml'])) {
+            $result['success'] = false;
+            $result['error']   = 'Resposta da SEFIN sem NFS-e autorizada (HTTP ' . $result['http_code'] . ')';
+        }
+        // A NFS-e autorizada tem de conter a DPS enviada
+        $idEnviado = preg_match('/<infDPS\s[^>]*Id="([^"]+)"/', $xmlDpsAssinado, $mId) ? $mId[1] : '';
+        if ($result['success'] && self::idDpsDaNota($result['nfse_xml']) !== $idEnviado) {
+            $result = array(
+                'success'   => false,
+                'http_code' => $result['http_code'],
+                'raw'       => $result['raw'],
+                'error'     => 'NFS-e devolvida pela SEFIN nao corresponde a DPS enviada (' . $idEnviado . ')',
+            );
+        }
+        return $result;
     }
 
     /**
@@ -88,8 +104,27 @@ class NfseApiClient
         // Formato confirmado: application/json com XML gzipado em base64
         // O servidor retorna 500 para notas ja canceladas (bug SEFIN) 
         // e 415 para qualquer outro content-type
-        $bodyJson = json_encode(array('evCancNFSeXmlGZipB64' => $bodyB64));
+        $bodyJson = json_encode(array('pedidoRegistroEventoXmlGZipB64' => $bodyB64));
         $result   = $this->post($endpoint, $bodyJson, 'application/json', false);
+
+        // Sucesso so com o evento de cancelamento registrado devolvido pela SEFIN
+        if ($result['success']) {
+            $json      = self::jsonBody($result['raw']);
+            $eventoXml = self::decodeGzB64($json['eventoXmlGZipB64'] ?? '');
+            $xp        = $eventoXml !== null ? self::xpath($eventoXml) : null;
+            $pedReg = '/*[local-name()="evento"]/*[local-name()="infEvento"]'
+                    . '/*[local-name()="pedRegEvento"]/*[local-name()="infPedReg"]';
+            // Um unico infPedReg, e ele mesmo com a chave pedida e o evento 101101
+            if ($xp !== null
+                && $xp->evaluate('count(//*[local-name()="infPedReg"])') == 1
+                && $xp->evaluate('count(' . $pedReg . '[normalize-space(*[local-name()="chNFSe"])="'
+                    . $chaveUrl . '"][*[local-name()="e101101"]])') == 1) {
+                $result['evento_xml'] = $eventoXml;
+            } else {
+                $result['success'] = false;
+                $result['error']   = 'Resposta da SEFIN sem evento de cancelamento registrado (HTTP ' . $result['http_code'] . ')';
+            }
+        }
 
         if (!$result['success']) {
             $code = $result['http_code'] ?? '?';
@@ -110,82 +145,164 @@ class NfseApiClient
      */
     public function consultarPorChave($chaveAcesso)
     {
-        $endpoint = $this->baseUrl . 'nfse/' . urlencode($chaveAcesso);
+        $pedida   = preg_replace('/^NFS/i', '', trim((string)$chaveAcesso));
+        $endpoint = $this->baseUrl . 'nfse/' . urlencode($pedida);
         $result   = $this->get($endpoint);
 
-        // Post-processa: extrai o XML da NFSe da resposta
-        if ($result['success'] && !empty($result['raw'])) {
-            $body = $result['raw'];
-            // Tenta descomprimir gzip
-            if (strlen($body) > 2 && ord($body[0]) === 0x1f && ord($body[1]) === 0x8b) {
-                $dec = @gzdecode($body);
-                if ($dec !== false) {
-                    $body = $dec;
-                }
+        // parseResponse extrai o JSON nfseXmlGZipB64; aceita tambem o XML direto (gzip ou nao)
+        if ($result['success'] && empty($result['nfse_xml'])) {
+            $raw = (string)$result['raw'];
+            if (strlen($raw) > 2 && ord($raw[0]) === 0x1f && ord($raw[1]) === 0x8b) {
+                $raw = (string)@gzdecode($raw);
             }
-            // Tenta JSON com nfseXmlGZipB64
-            $json = json_decode($body, true);
-            if (!empty($json['nfseXmlGZipB64'])) {
-                $nfseGzip = base64_decode($json['nfseXmlGZipB64']);
-                $nfseXml  = @gzdecode($nfseGzip);
-                if ($nfseXml === false) { $nfseXml = $nfseGzip; }
-                $result['nfse_xml'] = $nfseXml;
-                if (preg_match('/<nNFSe[^>]*>(.*?)<\/nNFSe>/s', $nfseXml, $m)) {
-                    $result['numero_nfse'] = trim($m[1]);
-                }
-                if (preg_match('/<infNFSe\s[^>]*Id="([^"]+)"/', $nfseXml, $m)) {
-                    $result['chave_acesso'] = trim($m[1]);
-                }
-            }
-            // Se body ja for XML valido (sem JSON wrapper), usa diretamente
-            if (empty($result['nfse_xml']) && strpos($body, '<NFSe') !== false) {
-                $result['nfse_xml'] = $body;
-                if (preg_match('/<nNFSe[^>]*>(.*?)<\/nNFSe>/s', $body, $m)) {
-                    $result['numero_nfse'] = trim($m[1]);
-                }
-                if (preg_match('/<infNFSe\s[^>]*Id="([^"]+)"/', $body, $m)) {
-                    $result['chave_acesso'] = trim($m[1]);
-                }
-            }
+            self::preencherNfse($result, $raw);
+        }
+        // sem XML valido nao ha nota
+        if ($result['success'] && empty($result['nfse_xml'])) {
+            $result['success'] = false;
+            $result['error']   = 'Resposta da SEFIN sem NFS-e (HTTP ' . $result['http_code'] . ')';
+        }
+        // A nota devolvida tem de ser a da chave pedida
+        if ($result['success'] && substr($result['chave_acesso'], 3) !== $pedida) {
+            $result = array(
+                'success'   => false,
+                'http_code' => $result['http_code'],
+                'raw'       => '',
+                'error'     => 'NFS-e devolvida (' . $result['chave_acesso'] . ') nao corresponde a chave ' . $pedida,
+            );
         }
         return $result;
     }
 
     /**
-     * Consulta NFS-e pelo ID do DPS (usado para recuperar nota apos E0014)
-     * GET /nfse/dps/{idDps}
+     * Recupera a NFS-e gerada a partir de uma DPS (ex.: apos E0014 ou timeout).
+     * GET /dps/{idDps} devolve so a chave; o XML vem de GET /nfse/{chave}.
      */
-    public function consultarPorIdDps($idDps)
+    public function consultarPorIdDps($idDps, $dpsEnviada = null)
     {
-        $endpoint = $this->baseUrl . 'nfse/dps/' . urlencode($idDps);
-        $result   = $this->get($endpoint);
-
-        // Se a consulta retornar o XML da NFSe, extrai numero e chave
-        if ($result['success'] && !empty($result['raw'])) {
-            $body = $result['raw'];
-            // Tenta descomprimir gzip
-            if (strlen($body) > 2 && ord($body[0]) === 0x1f && ord($body[1]) === 0x8b) {
-                $dec = @gzdecode($body);
-                if ($dec !== false) {
-                    $body = $dec;
-                }
-            }
-            // Tenta JSON com nfseXmlGZipB64
-            $json = json_decode($body, true);
-            if (!empty($json['nfseXmlGZipB64'])) {
-                $nfseGzip = base64_decode($json['nfseXmlGZipB64']);
-                $nfseXml  = @gzdecode($nfseGzip);
-                if ($nfseXml === false) { $nfseXml = $nfseGzip; }
-                $result['nfse_xml'] = $nfseXml;
-                if (preg_match('/<nNFSe[^>]*>(.*?)<\/nNFSe>/s', $nfseXml, $m)) {
-                    $result['numero_nfse'] = trim($m[1]);
-                }
-                if (preg_match('/<infNFSe\s[^>]*Id="([^"]+)"/', $nfseXml, $m)) {
-                    $result['chave_acesso'] = trim($m[1]);
-                }
-            }
+        $result = $this->get($this->baseUrl . 'dps/' . urlencode($idDps));
+        if (!$result['success']) {
+            return $result;
         }
-        return $result;
+
+        $json  = self::jsonBody($result['raw']);
+        $chave = preg_replace('/^NFS/i', '', trim((string)($json['chaveAcesso'] ?? '')));
+        if (!preg_match('/^[0-9A-Z]{50}\z/', $chave)) {
+            $result['success'] = false;
+            $result['error']   = 'Consulta da DPS sem chave de acesso valida (HTTP ' . $result['http_code'] . ')';
+            return $result;
+        }
+
+        $nfse = $this->consultarPorChave($chave);
+        // A NFS-e recuperada tem de conter exatamente a DPS consultada
+        // Mesmo Id pode vir de outro sistema com o mesmo CNPJ/serie/numero: confere valor e tomador
+        if ($nfse['success'] && $dpsEnviada !== null
+            && self::assinaturaDps($nfse['nfse_xml'], '//*[local-name()="infNFSe"]/*[local-name()="DPS"]')
+               !== self::assinaturaDps($dpsEnviada, '')) {
+            $nfse = array(
+                'success'   => false,
+                'http_code' => $nfse['http_code'],
+                'raw'       => '',
+                'error'     => 'NFS-e da DPS ' . $idDps . ' tem valor ou tomador diferente do enviado; confira no Emissor Nacional',
+            );
+        }
+        if ($nfse['success'] && self::idDpsDaNota($nfse['nfse_xml']) !== $idDps) {
+            $nfse = array(
+                'success'   => false,
+                'http_code' => $nfse['http_code'],
+                'raw'       => '',
+                'error'     => 'NFS-e da chave ' . $chave . ' nao corresponde a DPS ' . $idDps,
+            );
+        }
+        return $nfse;
+    }
+
+    // --- Helpers de resposta ---------------------------------------------------
+
+    /** Decodifica um campo *XmlGZipB64 (base64 estrito + gzip). Null se invalido. */
+    private static function decodeGzB64($b64)
+    {
+        $bin = base64_decode((string)$b64, true);
+        if ($bin === false || $bin === '') {
+            return null;
+        }
+        $xml = @gzdecode($bin);
+        return ($xml === false || $xml === '') ? null : $xml;
+    }
+
+    /** JSON do corpo da resposta (descomprime gzip se preciso). */
+    private static function jsonBody($raw)
+    {
+        $body = (string)$raw;
+        if (strlen($body) > 2 && ord($body[0]) === 0x1f && ord($body[1]) === 0x8b) {
+            $dec  = @gzdecode($body);
+            $body = $dec !== false ? $dec : $body;
+        }
+        $json = json_decode($body, true);
+        return is_array($json) ? $json : array();
+    }
+
+    /** XPath sobre um XML bem formado (sem rede); null se o XML for invalido. */
+    private static function xpath($xml)
+    {
+        if (trim((string)$xml) === '') {
+            return null; // loadXML('') lanca ValueError no PHP 8
+        }
+        $doc  = new DOMDocument();
+        $prev = libxml_use_internal_errors(true);
+        $ok   = $doc->loadXML((string)$xml, LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev);
+        return $ok ? new DOMXPath($doc) : null;
+    }
+
+    /** "valor|documento do tomador" de uma DPS (sob $base), para comparar envio e recuperacao. */
+    private static function assinaturaDps($xml, $base)
+    {
+        $xp = self::xpath($xml);
+        if ($xp === null) {
+            return null;
+        }
+        $inf  = $base . '//*[local-name()="infDPS"]';
+        $vServ = $xp->evaluate('string(' . $inf . '/*[local-name()="valores"]/*[local-name()="vServPrest"]/*[local-name()="vServ"])');
+        $doc   = $xp->evaluate('string(' . $inf . '/*[local-name()="toma"]/*[local-name()="CNPJ" or local-name()="CPF" or local-name()="NIF"])');
+        return number_format((float)$vServ, 2, '.', '') . '|' . trim($doc);
+    }
+
+    /** Id da DPS contida na NFS-e (NFSe/infNFSe/DPS/infDPS/@Id); '' se ausente. */
+    private static function idDpsDaNota($xml)
+    {
+        $xp = self::xpath($xml);
+        return $xp ? $xp->evaluate('string(/*[local-name()="NFSe"]/*[local-name()="infNFSe"]'
+            . '/*[local-name()="DPS"]/*[local-name()="infDPS"]/@Id)') : '';
+    }
+
+    /** Preenche nfse_xml, chave, numero e nDFSe; false se o XML nao e uma NFS-e completa. */
+    private static function preencherNfse(array &$result, $xml)
+    {
+        $xp = self::xpath($xml);
+        if ($xp === null) {
+            return false;
+        }
+        // Exatamente uma infNFSe com uma DPS: chave, numero e DPS vem do mesmo documento
+        if ($xp->evaluate('count(//*[local-name()="infNFSe"])') != 1
+            || $xp->evaluate('count(//*[local-name()="infDPS"])') != 1) {
+            return false;
+        }
+        $inf    = '/*[local-name()="NFSe"]/*[local-name()="infNFSe"]';
+        $id     = $xp->evaluate('string(' . $inf . '/@Id)');
+        $numero = trim($xp->evaluate('string(' . $inf . '/*[local-name()="nNFSe"])'));
+        if (!preg_match('/^NFS[0-9A-Z]{50}\z/', $id) || $numero === '') {
+            return false;
+        }
+        $result['nfse_xml']     = $xml;
+        $result['chave_acesso'] = $id;
+        $result['numero_nfse']  = $numero;
+        $nDfse = trim($xp->evaluate('string(' . $inf . '/*[local-name()="nDFSe"])'));
+        if ($nDfse !== '') {
+            $result['n_dfse'] = $nDfse;
+        }
+        return true;
     }
 
     // --- Metodos internos ----------------------------------------------------
@@ -202,7 +319,7 @@ class NfseApiClient
 
     // --- Chamada direta ------------------------------------------------------
 
-    private function callDirect($method, $endpoint, $body, $contentType, $isGzip = false)
+    protected function callDirect($method, $endpoint, $body, $contentType, $isGzip = false)
     {
         $headers = array(
             'Accept: application/xml, application/json, */*',
@@ -274,7 +391,7 @@ class NfseApiClient
 
     // --- Parser da resposta --------------------------------------------------
 
-    private function parseResponse($response, $httpCode)
+    protected function parseResponse($response, $httpCode)
     {
         $result = array(
             'success'      => ($httpCode >= 200 && $httpCode < 300),
@@ -303,11 +420,14 @@ class NfseApiClient
 
         // Tenta parsear como JSON
         $json = json_decode($body, true);
-        if ($json !== null) {
+        if (is_array($json)) {
             // Erros da API NFSe Nacional
-            if (!empty($json['erros'])) {
+            // POST /nfse devolve "erros" (lista); demais rotas devolvem "erro" (objeto)
+            $listaErros = !empty($json['erros']) ? $json['erros']
+                : (!empty($json['erro']) && is_array($json['erro']) ? array($json['erro']) : array());
+            if ($listaErros) {
                 $msgs = array();
-                foreach ($json['erros'] as $e) {
+                foreach ($listaErros as $e) {
                     $cod  = $e['Codigo']    ?? $e['codigo']    ?? '?';
                     $desc = $e['Descricao'] ?? $e['descricao'] ?? '?';
                     $msgs[] = $cod . ': ' . $desc;
@@ -317,35 +437,15 @@ class NfseApiClient
                 return $result;
             }
 
-            // Sucesso HTTP 201: resposta contem nfseXmlGZipB64
-            // {"nfseXmlGZipB64":"H4sI...","chaveAcesso":"...","..."}
-            if (!empty($json['nfseXmlGZipB64'])) {
-                // Descomprime o XML da NFSe retornada
-                $nfseGzip = base64_decode($json['nfseXmlGZipB64']);
-                $nfseXml  = @gzdecode($nfseGzip);
-                if ($nfseXml === false) {
-                    $nfseXml = $nfseGzip; // fallback: nao era gzip
+            // Sucesso (201 emissao / 200 consulta): {"chaveAcesso":"...","nfseXmlGZipB64":"H4sI..."}
+            if (array_key_exists('nfseXmlGZipB64', $json)) {
+                $nfseXml = self::decodeGzB64($json['nfseXmlGZipB64']);
+                if ($nfseXml === null || !self::preencherNfse($result, $nfseXml)) {
+                    $result['success'] = false;
+                    $result['error']   = 'NFS-e invalida na resposta da SEFIN (HTTP ' . $httpCode . ')';
+                    return $result;
                 }
-
-                $result['success']  = true;
-                $result['nfse_xml'] = $nfseXml;
-
-                // Extrai campos da NFSe
-                if (preg_match('/<nNFSe[^>]*>(.*?)<\/nNFSe>/s', $nfseXml, $m)) {
-                    $result['numero_nfse'] = trim($m[1]);
-                }
-                // nDFSe = numero do protocolo de autorizacao (usado no cancelamento como nProt)
-                if (preg_match('/<nDFSe[^>]*>(.*?)<\/nDFSe>/s', $nfseXml, $m)) {
-                    $result['n_dfse'] = trim($m[1]);
-                }
-                // Chave de acesso = atributo Id do infNFSe (ex: Id="NFS31062...")
-                if (preg_match('/<infNFSe\s[^>]*Id="([^"]+)"/', $nfseXml, $m)) {
-                    $result['chave_acesso'] = trim($m[1]);
-                }
-                // chaveAcesso pode vir direto no JSON da resposta
-                if (!empty($json['chaveAcesso'])) {
-                    $result['chave_acesso'] = $json['chaveAcesso'];
-                }
+                $result['success'] = ($httpCode >= 200 && $httpCode < 300);
                 return $result;
             }
 
@@ -383,7 +483,7 @@ class NfseApiClient
 
         if (preg_match('/<nNFSe[^>]*>(.*?)<\/nNFSe>/s', $xmlStr, $m)) {
             $result['numero_nfse'] = trim($m[1]);
-            $result['success']     = true;
+            $result['success']     = ($httpCode >= 200 && $httpCode < 300);
         }
 
         if (preg_match('/<chNFSe[^>]*>(.*?)<\/chNFSe>/s', $xmlStr, $m)) {

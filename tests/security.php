@@ -30,6 +30,11 @@ class SecurityNfseService extends NfseService
         ++$this->emissions;
         return ['success' => false, 'message' => 'MOCK'];
     }
+    public function cancelar($invoiceId, $nDpsEsperado = null)
+    {
+        ++$this->emissions;
+        return ['success' => false, 'message' => 'MOCK'];
+    }
 }
 
 function captureSecurity(callable $render): string
@@ -127,4 +132,6 @@ if (class_exists(ZipArchive::class)) {
 $_POST = ['invoice_id' => 1, 'nfse_csrf_token' => 'wrong'];
 $html = captureSecurity(fn() => $controller->emitir());
 check(str_contains($html, 'Sessao expirada ou token invalido.') && str_contains($html, '>Volte</a>'), 'emitir rejeita CSRF e preserva markup estatico');
+$html = captureSecurity(fn() => $controller->cancelar());
+check(str_contains($html, 'Sessao expirada ou token invalido.'), 'cancelar rejeita CSRF');
 check($service->emissions === 0, 'nenhuma emissao/API simulada em rejeicoes CSRF');

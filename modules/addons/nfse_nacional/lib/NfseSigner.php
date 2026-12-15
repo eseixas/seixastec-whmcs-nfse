@@ -22,7 +22,7 @@ class NfseSigner
         }
         // NFSe Nacional usa RSA-SHA256 em toda assinatura (DPS e eventos)
         // diferente da NF-e que usa SHA1 para eventos
-        return $this->doSign($xmlCancel, '#' . $m[1], 'infEvento', 'sha256');
+        return $this->doSign($xmlCancel, '#' . $m[1], 'infPedReg', 'sha256');
     }
 
     private function doSign($xmlString, $refUri, $signedElemName, $algo = 'sha256')
@@ -151,8 +151,8 @@ class NfseSigner
         $lf = "\n";
         $result = str_replace('</infDPS>'    . $lf . '<Signature',    '</infDPS><Signature',       $result);
         $result = str_replace('</Signature>' . $lf . '</DPS>',        '</Signature></DPS>',        $result);
-        $result = str_replace('</infEvento>' . $lf . '<Signature',    '</infEvento><Signature',    $result);
-        $result = str_replace('</Signature>' . $lf . '</evCancNFSe>', '</Signature></evCancNFSe>', $result);
+        $result = str_replace('</infPedReg>' . $lf . '<Signature',      '</infPedReg><Signature',      $result);
+        $result = str_replace('</Signature>' . $lf . '</pedRegEvento>', '</Signature></pedRegEvento>', $result);
         $result = rtrim($result);
 
         return $result;

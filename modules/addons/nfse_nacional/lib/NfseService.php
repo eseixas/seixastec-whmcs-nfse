@@ -277,7 +277,7 @@ class NfseService
         }
 
         if ($erroE0014 && !empty($idDpsRetornado)) {
-            $consultaResp = $this->getApi()->consultarPorIdDps($idDpsRetornado);
+            $consultaResp = $this->getApi()->consultarPorIdDps($idDpsRetornado, $xmlAssinado);
             if ($consultaResp['success'] && !empty($consultaResp['numero_nfse'])) {
                 $xmlRetorno = !empty($consultaResp['nfse_xml']) ? $consultaResp['nfse_xml'] : $consultaResp['raw'];
                 Capsule::table('mod_nfse_nacional')->where('id', $recordId)->update(array(
@@ -385,7 +385,7 @@ class NfseService
 
     // --- Cancelamento --------------------------------------------------------
 
-    public function cancelar($invoiceId)
+    public function cancelar($invoiceId, $nDpsEsperado = null)
     {
         try {
             $record = Capsule::table('mod_nfse_nacional')
@@ -395,6 +395,11 @@ class NfseService
 
             if (!$record) {
                 return array('success' => false, 'message' => 'NFS-e nao encontrada ou nao esta emitida.');
+            }
+
+            if ($nDpsEsperado !== null && (string)$record->n_dps !== (string)$nDpsEsperado) {
+                return array('success' => false, 'message' =>
+                    'A NFS-e desta fatura mudou desde que a tela foi aberta. Recarregue a pagina e confira antes de cancelar.');
             }
 
             $certs  = $this->certMgr->read();
@@ -411,8 +416,8 @@ class NfseService
 
             if (!$chaveValida && !empty($record->xml_enviado)) {
                 if (preg_match('/infDPS Id="([^"]+)"/', $record->xml_enviado, $mx)) {
-                    $consultaApi = $this->getApi()->consultarPorIdDps($mx[1]);
-                    if (!empty($consultaApi['chave_acesso']) && strlen($consultaApi['chave_acesso']) >= 50) {
+                    $consultaApi = $this->getApi()->consultarPorIdDps($mx[1], $record->xml_enviado);
+                    if ($consultaApi['success'] && !empty($consultaApi['chave_acesso']) && strlen($consultaApi['chave_acesso']) >= 50) {
                         $chaveAcesso = $consultaApi['chave_acesso']; $chaveValida = true;
                         $upd = array('codigo_verificacao' => $chaveAcesso);
                         if (!empty($consultaApi['nfse_xml'])) $upd['xml_retorno'] = $consultaApi['nfse_xml'];
@@ -461,7 +466,8 @@ class NfseService
 
             if (!empty($getXml) && strpos($getXml, '<cStat>101</cStat>') !== false) {
                 try {
-                    Capsule::table('mod_nfse_nacional')->where('id', $record->id)->update(array(
+                    Capsule::table('mod_nfse_nacional')->where('id', $record->id)
+                        ->where('n_dps', $record->n_dps)->where('status', 'emitida')->update(array(
                         'status'     => 'cancelada',
                         'updated_at' => $this->ts(),
                     ));
@@ -516,7 +522,9 @@ class NfseService
             );
 
             if ($response['success']) {
-                Capsule::table('mod_nfse_nacional')->where('id', $record->id)->update(array(
+                // So a mesma nota ainda emitida: outro cancelamento + reemissao pode ter reusado a linha
+                Capsule::table('mod_nfse_nacional')->where('id', $record->id)
+                    ->where('n_dps', $record->n_dps)->where('status', 'emitida')->update(array(
                     'status'     => 'cancelada',
                     'updated_at' => $this->ts(),
                 ));
