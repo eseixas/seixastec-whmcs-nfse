@@ -58,9 +58,14 @@ $assinado = (new NfseSigner($certMgr->read()))->sign($xml, '#' . $m[1]);
 $api  = new NfseApiClient($cfg['ambiente'], $certMgr->getCertPath(), $certMgr->getPassword());
 $resp = $api->emitir($assinado, preg_replace('/\D/', '', $cfg['cnpj']));
 
-$out = sys_get_temp_dir() . '/nfse_teste_' . $nDps;
-file_put_contents($out . '_dps.xml', $assinado);
-file_put_contents($out . '_resp.json', json_encode($resp, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+$dir = NfseStorage::debugDir($cfg); // fora do webroot, criado com 0700
+NfseStorage::protectDir($dir);
+$out = $dir . '/nfse_teste_' . $nDps;
+umask(0077);
+if (file_put_contents($out . '_dps.xml', $assinado) === false
+    || file_put_contents($out . '_resp.json', json_encode($resp, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)) === false) {
+    fwrite(STDERR, "Aviso: nao foi possivel gravar os arquivos em $dir\n");
+}
 
 echo "DPS {$m[1]} (nDPS $nDps) enviada para Producao Restrita.\n";
 echo "IBSCBS no XML: " . (strpos($assinado, '<IBSCBS>') !== false ? 'sim' : 'nao') . "\n";
