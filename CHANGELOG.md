@@ -10,7 +10,7 @@
 
 ### Alterado
 
-- Padrões de serviço passam a ser de hospedagem (item 01.03, `cTribNac 010302`, NBS `115061000`), conforme CNAE 63.11-9-00. O padrão anterior (`010801`/`115023000`) era o de confecção de páginas web. Instalações com os campos já preenchidos não mudam.
+- Padrões de serviço passam a ser de hospedagem (item 01.03, `cTribNac 010302`, NBS `115061000`), conforme CNAE 63.11-9-00, e `cTribMun 009` (BH 0103-0/09, hospedagem de páginas eletrônicas). O padrão anterior (`010801`/`115023000`) era o de confecção de páginas web. Instalações com os campos já preenchidos não mudam.
 
 ### Corrigido
 
