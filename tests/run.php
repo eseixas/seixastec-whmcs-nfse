@@ -246,11 +246,13 @@ $chaveTeste = '310620025' . '55679398000126' . str_repeat('1', 22) . 'AB1C7';
 $canc = $builder->buildCancelamento('9', 'NFS' . $chaveTeste);
 check(str_contains($canc, '<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infPedReg Id="PRE' . $chaveTeste . '101101">'), 'cancelamento usa pedRegEvento 1.02');
 check(str_contains($canc, '<chNFSe>' . $chaveTeste . '</chNFSe><e101101><xDesc>Cancelamento de NFS-e</xDesc><cMotivo>9</cMotivo>'), 'cancelamento usa evento e101101');
-try {
-    $builder->buildCancelamento('9', 'NFS123');
-    check(false, 'cancelamento recusa chave invalida');
-} catch (Exception $e) {
-    check(true, 'cancelamento recusa chave invalida');
+foreach (['NFS123', $chaveTeste . "\n"] as $chaveRuim) {
+    try {
+        $builder->buildCancelamento('9', $chaveRuim);
+        check(false, 'cancelamento recusa chave invalida: ' . json_encode($chaveRuim));
+    } catch (Exception $e) {
+        check(true, 'cancelamento recusa chave invalida: ' . json_encode($chaveRuim));
+    }
 }
 $it = $br;
 $it['country'] = 'IT';

@@ -205,7 +205,7 @@ class NfseXmlBuilder
         // Chave SEM prefixo NFS: 50 posicoes; no leiaute 1.02 pode ter letras
         $chaveRaw = $chaveAcesso ?: $nNFSe;
         $chave    = preg_match('/^NFS(.{50})$/i', $chaveRaw, $mx) ? $mx[1] : $chaveRaw;
-        if (!preg_match('/^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]$/', $chave)) {
+        if (!preg_match('/^[0-9]{9}[0-9A-Z]{14}[0-9]{22}[0-9A-Z]{4}[0-9]\z/', $chave)) {
             throw new \Exception('Chave de acesso invalida para cancelamento: ' . $chaveRaw);
         }
 
