@@ -577,7 +577,8 @@ class NfseService
             }
         }
 
-        $client['tax_id'] = $taxId;
+        // Sem campo personalizado, usa o Tax ID nativo do perfil (tblclients.tax_id).
+        $client['tax_id'] = $taxId !== '' ? $taxId : trim((string)($client['tax_id'] ?? ''));
 
         return $client;
     }

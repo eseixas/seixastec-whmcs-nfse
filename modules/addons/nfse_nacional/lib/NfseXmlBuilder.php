@@ -5,7 +5,7 @@ require_once __DIR__ . '/NfseStorage.php';
 
 /**
  * NfseXmlBuilder
- * Gera o XML da DPS no padrao NFSe Nacional SPED v1.00
+ * Gera o XML da DPS no padrao NFSe Nacional SPED v1.02 (leiaute RTC: IBS/CBS, NT 009)
  *
  * Baseado no XML real do projeto (NFS31062002...xml) que foi aceito pela API.
  * Gera XML compacto (sem espacos/indentacao) para evitar problemas de parsing.
@@ -29,7 +29,7 @@ class NfseXmlBuilder
      *
      * Formato exato enviado para a API (apenas o <DPS>, sem o envelope <NFSe>):
      *   <?xml version="1.0" encoding="UTF-8"?>
-     *   <DPS xmlns="..." versao="1.00"><infDPS Id="...">...</infDPS></DPS>
+     *   <DPS xmlns="..." versao="1.02"><infDPS Id="...">...</infDPS></DPS>
      */
     public function buildDps($invoice, $client, $nDps)
     {
@@ -96,13 +96,13 @@ class NfseXmlBuilder
         }
         $cTribNac = !empty($prodCfg->codigo_tributacao_nacional)
             ? $prodCfg->codigo_tributacao_nacional
-            : ($this->config['codigo_tributacao_nacional'] ?? '010801');
+            : ($this->config['codigo_tributacao_nacional'] ?? '010302');
         $cTribMun = !empty($prodCfg->codigo_tributacao_municipio)
             ? $prodCfg->codigo_tributacao_municipio
-            : ($this->config['codigo_tributacao_municipio'] ?? '001');
+            : ($this->config['codigo_tributacao_municipio'] ?? '009');
         $cNbs = !empty($prodCfg->codigo_nbs)
             ? $prodCfg->codigo_nbs
-            : ($this->config['codigo_nbs'] ?? '115023000');
+            : ($this->config['codigo_nbs'] ?? '115061000');
         $xDescServ  = $this->buildDiscriminacao($invoice);
         
         $rawRet = $this->dropdownVal($this->config['tp_ret_issqn'] ?? 'Nao retido');
@@ -119,7 +119,7 @@ class NfseXmlBuilder
 
         // Monta XML compacto (sem newlines desnecessarios - igual ao XML real do projeto)
         $x = '<?xml version="1.0" encoding="UTF-8"?>';
-        $x .= '<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">';
+        $x .= '<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">';
         $x .= '<infDPS Id="' . $idDps . '">';
         $x .= '<tpAmb>' . $tpAmb . '</tpAmb>';
         $x .= '<dhEmi>' . $dhEmi . '</dhEmi>';
@@ -128,6 +128,7 @@ class NfseXmlBuilder
         $x .= '<nDPS>' . $nDps . '</nDPS>';
         $x .= '<dCompet>' . $dCompet . '</dCompet>';
         $x .= '<tpEmit>1</tpEmit>';
+        $x .= '<finNFSe>0</finNFSe>'; // 0 = NFS-e regular
         $x .= '<cLocEmi>' . $cLocEmi . '</cLocEmi>';
 
         // Prestador
@@ -145,6 +146,7 @@ class NfseXmlBuilder
 
         // Tomador
         $x .= $tomadorXml;
+        $x .= '<indDest>0</indDest>'; // destinatario = o proprio tomador
 
         // Servico
         $x .= '<serv>';
@@ -154,8 +156,8 @@ class NfseXmlBuilder
         $x .= '<cServ>';
         $x .= '<cTribNac>' . htmlspecialchars($cTribNac, ENT_QUOTES, 'UTF-8') . '</cTribNac>';
         $x .= '<cTribMun>' . htmlspecialchars($cTribMun, ENT_QUOTES, 'UTF-8') . '</cTribMun>';
-        $x .= '<xDescServ>' . htmlspecialchars($xDescServ, ENT_QUOTES, 'UTF-8') . '</xDescServ>';
         $x .= '<cNBS>' . htmlspecialchars($cNbs, ENT_QUOTES, 'UTF-8') . '</cNBS>';
+        $x .= '<xDescServ>' . htmlspecialchars($xDescServ, ENT_QUOTES, 'UTF-8') . '</xDescServ>';
         $x .= '</cServ>';
         $x .= '</serv>';
 
@@ -172,6 +174,11 @@ class NfseXmlBuilder
         $x .= $this->buildTotTribXml($opSimpNac, $pTotTribSN);
         $x .= '</trib>';
         $x .= '</valores>';
+
+        // IBSCBS: obrigatorio para nao optante desde 2026 e para optante do SN a partir de 01/01/2027.
+        if ($opSimpNac === '1' || $dCompet >= '2027-01-01') {
+            $x .= $this->buildIbsCbsXml();
+        }
 
         $x .= '</infDPS>';
         $x .= '</DPS>';
@@ -270,6 +277,33 @@ class NfseXmlBuilder
         } catch (\Throwable $e) {
             return 0;
         }
+    }
+
+    /**
+     * Grupo IBSCBS da DPS (CST, cClassTrib e cIndOp vindos da configuracao).
+     * Padrao 000/000001/100301 = tributacao integral, local do adquirente (Anexo VIII; vale para itens 01.01-01.04, 01.06, 01.08, 08.02 online).
+     */
+    public function buildIbsCbsXml(): string
+    {
+        $cst        = str_pad(preg_replace('/\D/', '', (string)($this->config['ibscbs_cst'] ?? '')) ?: '000', 3, '0', STR_PAD_LEFT);
+        $cClassTrib = str_pad(preg_replace('/\D/', '', (string)($this->config['ibscbs_cclasstrib'] ?? '')) ?: '000001', 6, '0', STR_PAD_LEFT);
+        $cIndOp     = str_pad(preg_replace('/\D/', '', (string)($this->config['ibscbs_cindop'] ?? '')) ?: '100301', 6, '0', STR_PAD_LEFT);
+        // shortcut: lista fixa de CST sem tributacao (ind_gIBSCBS = 0); consultar a calculadora se usar outros CST.
+        $tributado  = !in_array($cst, array('400', '410', '820'), true);
+
+        $x = '<IBSCBS>';
+        if ($tributado) {
+            $x .= '<cIndOp>' . $cIndOp . '</cIndOp>';
+        }
+        $x .= '<valores><trib>';
+        $x .= '<CST>' . $cst . '</CST>';
+        $x .= '<cClassTrib>' . $cClassTrib . '</cClassTrib>';
+        if ($tributado) {
+            $x .= '<gIBSCBS/>';
+        }
+        $x .= '</trib></valores>';
+        $x .= '</IBSCBS>';
+        return $x;
     }
 
     /**
@@ -434,7 +468,7 @@ class NfseXmlBuilder
         if (!empty($cpl) && self::isClienteBrasileiro($client)) {
             $x .= '<xCpl>' . htmlspecialchars($cpl, ENT_QUOTES, 'UTF-8') . '</xCpl>';
         }
-        if (!empty($bairro) && self::isClienteBrasileiro($client)) {
+        if (!empty($bairro)) { // xBairro e obrigatorio no XSD tambem para endExt
             $x .= '<xBairro>' . htmlspecialchars($bairro, ENT_QUOTES, 'UTF-8') . '</xBairro>';
         }
         $x .= '</end>';

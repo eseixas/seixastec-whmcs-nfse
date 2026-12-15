@@ -1131,10 +1131,10 @@ class NfseController
         }
 
         // Defaults do addon
-        $defItem   = $this->config['item_lista_servico'] ?? '01.08';
+        $defItem   = $this->config['item_lista_servico'] ?? '01.03';
         $defMun    = $this->config['codigo_tributacao_municipio'] ?? '';
-        $defNac    = $this->config['codigo_tributacao_nacional'] ?? '010801';
-        $defNbs    = $this->config['codigo_nbs'] ?? '115023000';
+        $defNac    = $this->config['codigo_tributacao_nacional'] ?? '010302';
+        $defNbs    = $this->config['codigo_nbs'] ?? '115061000';
         ?>
         <div class="panel panel-default">
             <div class="panel-heading">
@@ -1468,7 +1468,7 @@ class NfseController
         $l       = $this->modulelink;
         $current = $_GET['action'] ?? '';
 
-        echo '<h2><i class="fa fa-file-text-o"></i> NFSE Nacional <small>NFSe Nacional SPED v1.00</small></h2>';
+        echo '<h2><i class="fa fa-file-text-o"></i> NFSE Nacional <small>NFSe Nacional SPED v1.02</small></h2>';
         echo '<ul class="nav nav-pills" style="margin-bottom:15px;">';
 
         $items = [

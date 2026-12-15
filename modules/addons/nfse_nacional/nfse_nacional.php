@@ -2,9 +2,9 @@
 /**
  * NFSE Nacional - Addon WHMCS
  * Emissao de Nota Fiscal de Servico Eletronica
- * Padrao: NFSe Nacional SPED v1.00 | API REST SefinNacional
+ * Padrao: NFSe Nacional SPED v1.02 | API REST SefinNacional
  *
- * @version 1.7.6
+ * @version 1.8.0
  */
 
 if (!defined("WHMCS")) {
@@ -19,8 +19,8 @@ function nfse_nacional_config()
 {
     return [
         'name'        => 'NFSE Nacional',
-        'description' => 'Emissao de NFS-e via API REST NFSe Nacional (SefinNacional SPED v1.00)',
-        'version'     => '1.7.6',
+        'description' => 'Emissao de NFS-e via API REST NFSe Nacional (SefinNacional SPED v1.02)',
+        'version'     => '1.8.0',
         'author'      => '',
         'language'    => 'portuguese-br',
         'fields'      => [
@@ -74,29 +74,50 @@ function nfse_nacional_config()
                 'FriendlyName' => 'Item da Lista de Servico (LC 116)',
                 'Type'         => 'text',
                 'Size'         => '10',
-                'Default'      => '01.08',
-                'Description'  => 'Ex: 01.08 = Suporte tecnico em informatica (LC 116)',
+                'Default'      => '01.03',
+                'Description'  => 'Ex: 01.03 = hospedagem; 01.06 = consultoria em TI; 01.07 = suporte tecnico (LC 116)',
             ],
             'codigo_tributacao_municipio' => [
                 'FriendlyName' => 'Codigo Tributacao Municipio (cTribMun)',
                 'Type'         => 'text',
                 'Size'         => '20',
-                'Default'      => '001',
-                'Description'  => '3 digitos do desdobramento municipal (ex: BH item 01.08 = 001). Consulte a correlacao em bhissdigital.pbh.gov.br ou na prefeitura.',
+                'Default'      => '009',
+                'Description'  => '3 digitos do desdobramento municipal (BH: desdobro do codigo da prefeitura, ex: 0103-0/09 hospedagem de paginas = 009, 0103-0/10 aplicativos e sistemas = 010). Consulte a correlacao em bhissdigital.pbh.gov.br ou na prefeitura.',
             ],
             'codigo_tributacao_nacional' => [
                 'FriendlyName' => 'Codigo Tributacao Nacional',
                 'Type'         => 'text',
                 'Size'         => '20',
-                'Default'      => '010801',
+                'Default'      => '010302',
                 'Description'  => 'Codigo de tributacao nacional (cTribNac). Fallback global quando nao configurado por produto.',
             ],
             'codigo_nbs' => [
                 'FriendlyName' => 'Codigo NBS',
                 'Type'         => 'text',
                 'Size'         => '20',
-                'Default'      => '115023000',
+                'Default'      => '115061000',
                 'Description'  => 'Nomenclatura Brasileira de Servicos (cNBS). Fallback global quando nao configurado por produto.',
+            ],
+            'ibscbs_cst' => [
+                'FriendlyName' => 'IBS/CBS - CST',
+                'Type'         => 'text',
+                'Size'         => '5',
+                'Default'      => '000',
+                'Description'  => 'Situacao tributaria IBS/CBS (3 digitos). 000 = tributacao integral. Enviado para nao optantes e, a partir de 2027, para o Simples Nacional.',
+            ],
+            'ibscbs_cclasstrib' => [
+                'FriendlyName' => 'IBS/CBS - cClassTrib',
+                'Type'         => 'text',
+                'Size'         => '8',
+                'Default'      => '000001',
+                'Description'  => 'Classificacao tributaria IBS/CBS (6 digitos, deve comecar pelo CST). 000001 = tributado integralmente.',
+            ],
+            'ibscbs_cindop' => [
+                'FriendlyName' => 'IBS/CBS - cIndOp',
+                'Type'         => 'text',
+                'Size'         => '8',
+                'Default'      => '100301',
+                'Description'  => 'Indicador da operacao (Anexo VII/VIII). 100301 = demais servicos, local do adquirente (itens 01.xx).',
             ],
             'perc_trib_sn' => [
                 'FriendlyName' => 'Percentual Total de Tributos SN (%)',
@@ -308,7 +329,7 @@ function nfse_nacional_activate()
     try {
         nfse_nacional_ensure_schema();
 
-        return ['status' => 'success', 'description' => 'Addon NFSE Nacional v1.7.6 instalado com sucesso!'];
+        return ['status' => 'success', 'description' => 'Addon NFSE Nacional v1.8.0 instalado com sucesso!'];
     } catch (\Exception $e) {
         return ['status' => 'error', 'description' => 'Erro: ' . $e->getMessage()];
     }
