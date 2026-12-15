@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.8.3] - 2026-12-15
+
+- **Cancelamento no leiaute oficial 1.02:** o evento passa a ser um `pedRegEvento` (`versao="1.02"`, `infPedReg` com `Id` `PRE` + chave + `101101` e grupo `e101101`), assinado em `infPedReg` e enviado como `pedidoRegistroEventoXmlGZipB64`. O formato anterior (`evCancNFSe` 1.00) não existe no XSD e seria recusado. Motivo enviado: 9 (Outros). Chave de acesso inválida é recusada antes de assinar.
+
 ## [1.8.2] - 2026-12-15
 
 - **Correção E1235 em produção:** a DPS 1.02 passa a ser enviada para `https://sefin.nfse.gov.br/v2/`. O endpoint antigo `/SefinNacional/` de produção só aceita o leiaute 1.01 durante a transição e recusava a nota com "E1235: Falha no esquema XML". Produção Restrita continua em `/SefinNacional/`, que já só aceita 1.02.

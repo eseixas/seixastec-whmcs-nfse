@@ -88,7 +88,7 @@ class NfseApiClient
         // Formato confirmado: application/json com XML gzipado em base64
         // O servidor retorna 500 para notas ja canceladas (bug SEFIN) 
         // e 415 para qualquer outro content-type
-        $bodyJson = json_encode(array('evCancNFSeXmlGZipB64' => $bodyB64));
+        $bodyJson = json_encode(array('pedidoRegistroEventoXmlGZipB64' => $bodyB64));
         $result   = $this->post($endpoint, $bodyJson, 'application/json', false);
 
         if (!$result['success']) {
