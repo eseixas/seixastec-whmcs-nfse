@@ -357,6 +357,7 @@ function nfse_nacional_output($vars)
 
     switch ($action) {
         case 'emitir':       $ctrl->emitir();       break;
+        case 'cancelar':     $ctrl->cancelar();     break;
         case 'upload_cert':  $ctrl->uploadCert();   break;
         case 'exportar':     $ctrl->exportar();     break;
         case 'diagnostico':  $ctrl->diagnostico();  break;

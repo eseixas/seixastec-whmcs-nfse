@@ -302,6 +302,7 @@ $taxFat = NfseEmissionPolicy::valorServico(array(
 ));
 check($taxFat['ok'] === true, 'impostos da fatura entram na conferencia');
 
+require __DIR__ . '/api_client.php';
 require __DIR__ . '/security.php';
 
 echo "\n{$passed} ok, {$failed} falha(s)\n";

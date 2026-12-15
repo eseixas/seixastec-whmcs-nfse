@@ -208,6 +208,16 @@ class NfseController
                            class="btn btn-xs btn-default" title="Baixar DANFSe em PDF">
                             <i class="fa fa-file-pdf-o"></i> PDF
                         </a>
+                        &nbsp;
+                        <form method="post" action="<?= $this->modulelink ?>&action=cancelar" style="display:inline"
+                              onsubmit="return confirm('Cancelar na SEFIN a NFS-e da fatura #<?= (int)$n->invoice_id ?>? Esta acao nao pode ser desfeita.');">
+                            <input type="hidden" name="nfse_csrf_token" value="<?= $this->getCsrfToken() ?>">
+                            <input type="hidden" name="invoice_id" value="<?= (int)$n->invoice_id ?>">
+                            <input type="hidden" name="n_dps" value="<?= htmlspecialchars((string)$n->n_dps) ?>">
+                            <button type="submit" class="btn btn-xs btn-danger" <?= $certOk ? '' : 'disabled' ?> title="Cancelar NFS-e na SEFIN">
+                                <i class="fa fa-ban"></i> Cancelar
+                            </button>
+                        </form>
                         <?php elseif ($n->status === 'erro' || $n->status === 'pendente'): ?>
                         <form method="post" action="<?= $this->modulelink ?>&action=emitir" style="display:inline">
                             <input type="hidden" name="nfse_csrf_token" value="<?= $this->getCsrfToken() ?>">
@@ -359,6 +369,29 @@ class NfseController
         // Emissao manual e uma acao explicita do operador: permite emitir mesmo
         // com a fatura ainda em aberto (decisao operacional, igual ao modo "invoice").
         $result = $this->service->emitirParaFatura($invoiceId, ['allow_unpaid' => true]);
+        $this->dashboard($result['message'], $result['success'] ? 'success' : 'danger');
+    }
+
+    public function cancelar(): void
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $this->dashboard('Metodo invalido.', 'danger');
+            return;
+        }
+
+        try { $this->verifyCsrf(); } catch (\Exception $e) {
+            $this->dashboard($e->getMessage(), 'danger', true);
+            return;
+        }
+
+        $invoiceId = (int)($_POST['invoice_id'] ?? 0);
+        if ($invoiceId <= 0) {
+            $this->dashboard('Numero de fatura invalido.', 'danger');
+            return;
+        }
+
+        // n_dps exibido na tela: impede que um formulario antigo cancele uma nota reemitida
+        $result = $this->service->cancelar($invoiceId, (string)($_POST['n_dps'] ?? ''));
         $this->dashboard($result['message'], $result['success'] ? 'success' : 'danger');
     }
 

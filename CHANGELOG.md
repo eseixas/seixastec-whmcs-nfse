@@ -3,6 +3,10 @@
 ## [1.8.3] - 2026-12-15
 
 - **Cancelamento no leiaute oficial 1.02:** o evento passa a ser um `pedRegEvento` (`versao="1.02"`, `infPedReg` com `Id` `PRE` + chave + `101101` e grupo `e101101`), assinado em `infPedReg` e enviado como `pedidoRegistroEventoXmlGZipB64`. O formato anterior (`evCancNFSe` 1.00) não existe no XSD e seria recusado. Motivo enviado: 9 (Outros). Chave de acesso inválida é recusada antes de assinar.
+- **Botão Cancelar** nas últimas emissões (POST com CSRF e confirmação). O cancelamento existia no serviço, mas nunca esteve acessível pelo painel.
+- **Recuperação após E0014/timeout:** a consulta usa a rota oficial `GET /dps/{id}`, que devolve a chave, e depois `GET /nfse/{chave}`. A NFS-e recuperada precisa conter a DPS consultada. Antes, o addon chamava `nfse/dps/{id}`, que não existe, e a fatura ficava pendente.
+- **Sem falso sucesso:** emissão e consulta só contam com uma NFS-e válida na resposta (base64 estrito, gzip e `infNFSe` com chave). O cancelamento só conta com o `eventoXmlGZipB64` da própria nota. HTTP 200 com corpo vazio, HTML ou base64 inválido passa a ser erro. Erros no formato `erro` (objeto) também viram mensagem legível.
+- **Identidade dos documentos:** o XML é lido com DOM. A NFS-e precisa ter uma única `infNFSe`, número e a mesma DPS enviada. Na recuperação, valor e tomador também precisam coincidir. O cancelamento exige chave e `e101101` no mesmo `infPedReg`. O formulário de cancelamento envia o `n_dps` exibido, e a gravação só marca como cancelada a mesma nota ainda emitida. Assim, uma tela antiga ou um cancelamento concorrente não atinge uma nota reemitida.
 
 ## [1.8.2] - 2026-12-15
 
