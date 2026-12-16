@@ -99,7 +99,7 @@ class NfseXmlBuilder
             : ($this->config['codigo_tributacao_nacional'] ?? '010302');
         $cTribMun = !empty($prodCfg->codigo_tributacao_municipio)
             ? $prodCfg->codigo_tributacao_municipio
-            : ($this->config['codigo_tributacao_municipio'] ?? '009');
+            : ($this->config['codigo_tributacao_municipio'] ?? '002');
         $cNbs = !empty($prodCfg->codigo_nbs)
             ? $prodCfg->codigo_nbs
             : ($this->config['codigo_nbs'] ?? '115061000');

@@ -211,6 +211,11 @@ $br = [
     'email' => 'a@b.com',
 ];
 $xmlBr = $builder->buildDps($invoice, $br, 1);
+check(str_contains($xmlBr, '<cTribMun>001</cTribMun>'), 'preserva codigo configurado');
+$padraoBH = $cfg;
+unset($padraoBH['codigo_tributacao_municipio'], $padraoBH['codigo_tributacao_nacional']);
+$xmlPadrao = (new NfseXmlBuilder($padraoBH))->buildDps($invoice, $br, 1);
+check(str_contains($xmlPadrao, '<cTribMun>002</cTribMun>'), 'padrao BH paginas 002');
 check(str_contains($xmlBr, '<endNac>'), 'tomador BR usa endNac');
 check(str_contains($xmlBr, '<cMun>3106200</cMun>'), 'tomador BR em BH usa IBGE do mapa');
 check(str_contains($xmlBr, 'Plano Cloud'), 'DPS leva descricao do item');

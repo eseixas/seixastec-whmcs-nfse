@@ -88,6 +88,48 @@ class NfseApiClient
         return $result;
     }
 
+    private static function eventoCancelado($xml, $chave)
+    {
+        if (!preg_match('/^[0-9A-Z]{50}\z/', $chave)) return false;
+        $xp = self::xpath($xml);
+        $ped = '/*[local-name()="evento"]/*[local-name()="infEvento"]'
+             . '/*[local-name()="pedRegEvento"]/*[local-name()="infPedReg"]';
+        return $xp !== null
+            && $xp->evaluate('count(//*[local-name()="infPedReg"])') == 1
+            && $xp->evaluate('count(' . $ped . '/*[local-name()="chNFSe"])') == 1
+            && $xp->evaluate('count(' . $ped . '[normalize-space(*[local-name()="chNFSe"])="'
+                . $chave . '"][*[local-name()="e101101"]])') == 1;
+    }
+
+    // true = confirmado, false = ausente, null = resultado inconclusivo.
+    public function consultarCancelamento($chave)
+    {
+        if (!preg_match('/^[0-9A-Z]{50}\z/', $chave)) return null;
+        $r = $this->get($this->baseUrl . 'nfse/' . $chave . '/eventos/101101/1');
+        $json = self::jsonBody($r['raw'] ?? '');
+        if (($r['http_code'] ?? 0) == 404 && (!empty($json['erro']) || !empty($json['erros']))) {
+            return false;
+        }
+        if (!$r['success']) return null;
+
+        $eventos = $json['eventos'] ?? array();
+        if (!is_array($eventos)) return null;
+        if (isset($json['eventoXmlGZipB64'])) {
+            $eventos[] = array('arquivoXml' => $json['eventoXmlGZipB64']);
+        }
+        foreach ($eventos as $evento) {
+            $arquivo = $evento['arquivoXml'] ?? null;
+            if (!is_string($arquivo)) continue;
+            $xml = self::decodeGzB64($arquivo);
+            if ($xml === null) {
+                // Alguns retornos encapsulam o gzip/base64 em outra camada base64.
+                $xml = self::decodeGzB64(base64_decode($arquivo, true));
+            }
+            if (self::eventoCancelado($xml, $chave)) return true;
+        }
+        return null;
+    }
+
     /**
      * Cancela NFS-e via evento de cancelamento
      * POST /nfse/{chaveAcesso}/eventos
@@ -111,14 +153,7 @@ class NfseApiClient
         if ($result['success']) {
             $json      = self::jsonBody($result['raw']);
             $eventoXml = self::decodeGzB64($json['eventoXmlGZipB64'] ?? '');
-            $xp        = $eventoXml !== null ? self::xpath($eventoXml) : null;
-            $pedReg = '/*[local-name()="evento"]/*[local-name()="infEvento"]'
-                    . '/*[local-name()="pedRegEvento"]/*[local-name()="infPedReg"]';
-            // Um unico infPedReg, e ele mesmo com a chave pedida e o evento 101101
-            if ($xp !== null
-                && $xp->evaluate('count(//*[local-name()="infPedReg"])') == 1
-                && $xp->evaluate('count(' . $pedReg . '[normalize-space(*[local-name()="chNFSe"])="'
-                    . $chaveUrl . '"][*[local-name()="e101101"]])') == 1) {
+            if (self::eventoCancelado($eventoXml, $chaveUrl)) {
                 $result['evento_xml'] = $eventoXml;
             } else {
                 $result['success'] = false;
@@ -168,6 +203,7 @@ class NfseApiClient
                 'success'   => false,
                 'http_code' => $result['http_code'],
                 'raw'       => '',
+                'divergencia' => 'chave',
                 'error'     => 'NFS-e devolvida (' . $result['chave_acesso'] . ') nao corresponde a chave ' . $pedida,
             );
         }
@@ -203,6 +239,7 @@ class NfseApiClient
                 'success'   => false,
                 'http_code' => $nfse['http_code'],
                 'raw'       => '',
+                'divergencia' => 'dados',
                 'error'     => 'NFS-e da DPS ' . $idDps . ' tem valor ou tomador diferente do enviado; confira no Emissor Nacional',
             );
         }
@@ -211,6 +248,7 @@ class NfseApiClient
                 'success'   => false,
                 'http_code' => $nfse['http_code'],
                 'raw'       => '',
+                'divergencia' => 'dps',
                 'error'     => 'NFS-e da chave ' . $chave . ' nao corresponde a DPS ' . $idDps,
             );
         }

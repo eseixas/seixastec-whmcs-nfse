@@ -300,15 +300,13 @@ class NfseService
                 );
             }
 
+            $mensagem = self::erroRecuperacao($consultaResp);
             Capsule::table('mod_nfse_nacional')->where('id', $recordId)->update(array(
                 'status'        => 'pendente',
-                'mensagem_erro' => 'E0014: DPS ja emitida na SEFIN. A consulta do numero falhou; retente para recuperar.',
+                'mensagem_erro' => $mensagem,
                 'updated_at'    => $this->ts(),
             ));
-            return array(
-                'success' => false,
-                'message' => 'DPS ja existe na SEFIN (E0014), mas a consulta do numero falhou. Tente novamente para recuperar a nota.',
-            );
+            return array('success' => false, 'message' => $mensagem);
         }
 
         Capsule::table('mod_nfse_nacional')->where('id', $recordId)->update(array(
@@ -383,6 +381,33 @@ class NfseService
         );
     }
 
+    private static function erroRecuperacao(array $consulta)
+    {
+        $motivos = array(
+            'dados' => 'Valor ou tomador diferente da fatura.',
+            'dps'   => 'A nota retornada pertence a outra DPS.',
+            'chave' => 'A chave retornada difere da consultada.',
+        );
+        $http = (int)($consulta['http_code'] ?? 0);
+        $motivo = $motivos[$consulta['divergencia'] ?? '']
+            ?? ($http ? "Consulta sem nota valida (HTTP $http)." : 'Sem resposta da SEFIN.');
+        return 'E0014: DPS ja emitida. ' . $motivo . ' Confira a nota no Emissor Nacional e a fatura antes de prosseguir. Nao reemita.';
+    }
+
+    private function registrarCancelamento($record, $invoiceId)
+    {
+        $alteradas = Capsule::table('mod_nfse_nacional')->where('id', $record->id)
+            ->where('n_dps', $record->n_dps)->where('status', 'emitida')->update(array(
+                'status' => 'cancelada', 'updated_at' => $this->ts(),
+            ));
+        if (!$alteradas) {
+            return array('success' => false, 'message' => 'Registro alterado. Recarregue e confira o cancelamento.');
+        }
+        $msg = 'Cancelamento confirmado pela SEFIN para a NFS-e #' . $record->numero_nfse . '.';
+        $this->log('success', 'cancelamento', $msg, array(), $invoiceId);
+        return array('success' => true, 'message' => $msg);
+    }
+
     // --- Cancelamento --------------------------------------------------------
 
     public function cancelar($invoiceId, $nDpsEsperado = null)
@@ -434,8 +459,13 @@ class NfseService
 
             try { Capsule::table('mod_nfse_nacional')->where('id', $record->id)->update(array('codigo_verificacao' => $chaveAcesso)); } catch (\Exception $ig) {}
 
-            $chaveUrl = preg_match('/^NFS(.{50})$/i', $chaveAcesso, $mxg) ? $mxg[1] : $chaveAcesso;
-            $chaveUrl = substr(trim($chaveUrl), 0, 50);
+            $chaveUrl = preg_replace('/^NFS/i', '', trim($chaveAcesso));
+            $estado = $this->getApi()->consultarCancelamento($chaveUrl);
+            if ($estado === true) return $this->registrarCancelamento($record, $invoiceId);
+            if ($estado === null) {
+                return array('success' => false, 'message' =>
+                    'Consulta de cancelamento inconclusiva. Nenhum pedido enviado. Confira no Emissor Nacional.');
+            }
             $getResp  = $this->getApi()->consultarPorChave($chaveUrl);
 
             $getXml = '';
@@ -462,20 +492,6 @@ class NfseService
             if (!$getResp['success'] && ($getResp['http_code'] ?? 0) == 404) {
                 return array('success' => false, 'message' =>
                     'Nota nao encontrada no servidor (GET 404). A nota pode ter sido emitida em ambiente diferente ou o prazo de cancelamento expirou.');
-            }
-
-            if (!empty($getXml) && strpos($getXml, '<cStat>101</cStat>') !== false) {
-                try {
-                    Capsule::table('mod_nfse_nacional')->where('id', $record->id)
-                        ->where('n_dps', $record->n_dps)->where('status', 'emitida')->update(array(
-                        'status'     => 'cancelada',
-                        'updated_at' => $this->ts(),
-                    ));
-                } catch (\Exception $ig) {}
-                $this->log('success', 'cancelamento',
-                    'NFS-e #' . $record->numero_nfse . ' ja estava cancelada no servidor. Status atualizado.', array(), $invoiceId);
-                return array('success' => true, 'message' =>
-                    'NFS-e #' . $record->numero_nfse . ' ja estava cancelada no servidor (cStat=101). Status atualizado no banco.');
             }
 
             $nDfse = $record->n_dfse ?? '';
@@ -521,19 +537,10 @@ class NfseService
                 "raw: " . substr((string)($response['raw'] ?? ''), 0, 500) . "\n"
             );
 
-            if ($response['success']) {
-                // So a mesma nota ainda emitida: outro cancelamento + reemissao pode ter reusado a linha
-                Capsule::table('mod_nfse_nacional')->where('id', $record->id)
-                    ->where('n_dps', $record->n_dps)->where('status', 'emitida')->update(array(
-                    'status'     => 'cancelada',
-                    'updated_at' => $this->ts(),
-                ));
-                $this->log('success', 'cancelamento',
-                    'NFS-e #' . $record->numero_nfse . ' cancelada.', array(), $invoiceId);
-                return array('success' => true, 'message' => 'NFS-e #' . $record->numero_nfse . ' cancelada com sucesso.');
+            if ($response['success'] || $this->getApi()->consultarCancelamento($chaveUrl) === true) {
+                return $this->registrarCancelamento($record, $invoiceId);
             }
-
-            return array('success' => false, 'message' => 'Erro ao cancelar: ' . $response['error']);
+            return array('success' => false, 'message' => 'Cancelamento nao confirmado. Confira no Emissor Nacional. ' . $response['error']);
 
         } catch (\Exception $e) {
             return array('success' => false, 'message' => 'Erro: ' . $e->getMessage());

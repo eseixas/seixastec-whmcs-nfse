@@ -81,8 +81,8 @@ function nfse_nacional_config()
                 'FriendlyName' => 'Codigo Tributacao Municipio (cTribMun)',
                 'Type'         => 'text',
                 'Size'         => '20',
-                'Default'      => '009',
-                'Description'  => '3 digitos do desdobramento municipal (BH: desdobro do codigo da prefeitura, ex: 0103-0/09 hospedagem de paginas = 009, 0103-0/10 aplicativos e sistemas = 010). Consulte a correlacao em bhissdigital.pbh.gov.br ou na prefeitura.',
+                'Default'      => '002',
+                'Description'  => 'BH, codigo nacional 010302: dados 001, paginas 002, aplicativos e sistemas 003. Confirme a correlacao municipal. Nao copie o sufixo do CTISS.',
             ],
             'codigo_tributacao_nacional' => [
                 'FriendlyName' => 'Codigo Tributacao Nacional',

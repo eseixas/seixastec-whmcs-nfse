@@ -109,3 +109,16 @@ $r = $api([[200, json_encode(['chaveAcesso' => $chave])], [200, $okComp]])->cons
 check($r['success'] === false, 'recuperacao recusa DPS com outro tomador');
 $r = $api([[500, $nfse]])->consultarPorChave($chave);
 check($r['success'] === false, 'XML direto com HTTP 500 nao conta como consulta');
+
+$listaEvento = fn($xml) => json_encode(['eventos'=>[['arquivoXml'=>base64_encode($gz($xml))]]]);
+foreach ([
+    [200, $listaEvento($evento), true],
+    [200, $listaEvento($evt($outra, 'e101101')), null],
+    [200, $listaEvento($evt($chave, 'e105102')), null],
+    [200, $listaEvento($doisPed), null],
+    [404, '<html/>', null],
+    [404, '{"erro":{"Codigo":"ausente"}}', false],
+    [500, $listaEvento($evento), null],
+] as [$http,$body,$esperado]) {
+    check($api([[$http,$body]])->consultarCancelamento($chave) === $esperado, 'consulta evento HTTP '.$http);
+}
