@@ -1,8 +1,16 @@
-# NFSe Nacional — Addon WHMCS v1.7.6
+# NFS-e Nacional para WHMCS v1.8.3
 
 Addon para emissão de **NFS-e Padrão Nacional** (SefinNacional SPED v1.02) diretamente pelo WHMCS, via API REST com autenticação mTLS (certificado digital A1 ICP-Brasil).
 
 ---
+
+## Correções de 15/12/2026
+
+A [revisão 8f267395](https://github.com/eseixas/seixastec-whmcs-nfse/commit/8f26739508863f0edfb4eaa81a308921edc177fb) mantém a versão **1.8.3**. Para saber se a instalação inclui as correções posteriores à publicação da versão, compare os arquivos indicados em [Atualização](#atualização-da-v183).
+
+- **Hospedagem em Belo Horizonte.** Para páginas eletrônicas com código nacional `010302`, o padrão municipal passou de `009` para `002`. A ajuda distingue dados (`001`), páginas (`002`) e aplicativos (`003`). A atualização preserva os valores salvos. Confira a configuração geral e as regras por produto com a contabilidade antes de mudar o enquadramento.
+- **Cancelamento.** Ao confirmar **Cancelar** nas últimas emissões, o módulo consulta o evento `101101`. Se já houver confirmação para a mesma chave, atualiza o registro sem reenviar. Se a consulta inicial for inconclusiva, interrompe o envio. Após erro ou perda da resposta, consulta novamente. Sem confirmação, confira a nota no [Emissor Nacional](https://www.nfse.gov.br/EmissorNacional) antes de repetir a operação.
+- **Recuperação de nota.** Após falha de comunicação ou erro `E0014`, o módulo consulta a Declaração de Prestação de Serviços (DPS) e busca a nota pela chave. Se houver divergência de chave, DPS, valor ou tomador, confira o motivo no painel e compare a fatura com a nota antes de tentar novamente. Evite uma emissão duplicada.
 
 ## Funcionalidades
 
@@ -49,9 +57,17 @@ includes/hooks/nfse_nacional_hooks.php
 
 ---
 
+## Atualização da v1.8.3
+
+1. Salve uma cópia dos arquivos fora da pasta pública e teste a restauração em uma pasta isolada.
+2. Partindo da v1.8.3 original, atualize em `modules/addons/nfse_nacional/` os arquivos `nfse_nacional.php`, `lib/NfseApiClient.php`, `lib/NfseService.php` e `lib/NfseXmlBuilder.php`. Preserve certificados, configurações e armazenamento protegido.
+3. Compare os quatro arquivos com a revisão indicada acima. Confira a sintaxe com `php -l` e abra o painel. Em caso de falha, restaure os quatro arquivos juntos e repita as verificações.
+
+Para versões anteriores, consulte o [histórico de mudanças](CHANGELOG.md). Os procedimentos abaixo são específicos das versões indicadas.
+
 ## Atualização (1.7.4 → 1.7.5)
 
-1. Faça backup dos arquivos afetados fora do webroot. Confira o SHA-256 do ZIP do [Release 1.7.5](https://github.com/eseixas/nfse-nacional-whmcs/releases/tag/v1.7.5).
+1. Faça backup dos arquivos afetados fora do webroot. Confira o SHA-256 do ZIP do [Release 1.7.5](https://github.com/eseixas/seixastec-whmcs-nfse/releases/tag/v1.7.5).
 2. Atualize `modules/addons/nfse_nacional/lib/NfseController.php`, `modules/addons/nfse_nacional/nfse_nacional.php` e `modules/addons/nfse_nacional/whmcs.json`.
 3. Preserve configurações, certificados em `certs/`, armazenamento protegido e arquivos de debug. Não desative/reative o addon e não envie certificado como parte desta atualização. Não há migração de banco ou troca de credenciais nesta versão.
 4. Confira sintaxe e telas de Clientes, certificado e exportação, mantendo rollback disponível. Não emita NFS-e nem execute diagnóstico da API como smoke test.
@@ -78,11 +94,12 @@ Na raiz do repositório (PHP 8.1+, sem WHMCS):
 
 ```bash
 php tests/run.php
+php tests/reconciliar.php
 ```
 
 Cobre política de emissão (idempotência), storage fora do webroot, resolução `packageid`, `totTrib`, endereço estrangeiro e `xDescServ`. Inclui regressões de escape de mensagens, Clientes, CSRF, upload e falhas de exportação ZIP/PDF com mocks, tags, aspas e UTF-8 inválido; preserva links e botões fixos.
 
-PHP 8.3.33: 69 checks, zero falhas, sem banco/certificado/API reais. `ext-zip` habilita os checks de agregação ZIP/PDF; sem ela, esse trecho informa `SKIP`. Não houve emissão real, cobertura de código ou QA completo em WHMCS/browser real nesta rodada. Compatibilidade declarada permanece PHP 8.1+ e WHMCS 8.x+.
+Na revisão `8f267395`, passaram 137 verificações do primeiro comando e oito simulações do segundo (cinco de cancelamento e três de recuperação). Sem `ext-zip`, os testes de ZIP podem aparecer como `SKIP`. Ainda falta validar as novas consultas na SEFIN em Produção Restrita e conferir as mensagens no painel autenticado.
 
 ---
 
@@ -134,6 +151,7 @@ includes/hooks/
 └── nfse_nacional_hooks.php    ← Hooks InvoiceCreation, InvoicePaid e widget admin
 
 tests/
+├── reconciliar.php            ← Simulações de cancelamento e recuperação
 └── run.php                    ← Testes de política, storage e XML (sem WHMCS)
 ```
 
@@ -153,7 +171,7 @@ Tabelas criadas automaticamente na primeira carga:
 
 ## Observações
 
-- O cancelamento de NFS-e via API (`POST /nfse/{chave}/eventos`) retorna HTTP 500 no servidor da Receita Federal para determinados cenários (bug confirmado). Use o [Emissor Nacional](https://www.nfse.gov.br/EmissorNacional) para cancelar manualmente quando necessário.
+- Para DPS 1.02, a produção usa `https://sefin.nfse.gov.br/v2/`. Produção Restrita mantém a rota `/SefinNacional/`.
 - A emissão pelo hook de pagamento (`InvoicePaid`) exige fatura paga. A **emissão manual** (botão no dashboard) e o modo **Ao emitir a fatura** permitem emissão antes do pagamento, por decisão operacional do usuário.
 - Apenas municípios aderentes ao Padrão Nacional são suportados. Verifique em [nfse.gov.br](https://www.nfse.gov.br).
 - O certificado digital **não deve ser versionado**. Novos uploads gravam fora do webroot (`{ROOTDIR}/../nfse_nacional_data` por padrão). O diretório legado `certs/` continua só para leitura.
