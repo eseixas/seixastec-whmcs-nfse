@@ -144,6 +144,12 @@ class NfseStorage
         return self::baseDir($config) . DIRECTORY_SEPARATOR . 'cache';
     }
 
+    /** Fontes do DANFSe convertidas pelo TCPDF. */
+    public static function fontesDir(array $config): string
+    {
+        return self::baseDir($config) . DIRECTORY_SEPARATOR . 'fontes';
+    }
+
     public static function protectDir(string $dir): void
     {
         if (!is_dir($dir)) {

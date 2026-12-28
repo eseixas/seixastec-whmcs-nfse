@@ -31,3 +31,6 @@ CLAUDE.md
 # Dependencias (addon nao usa Composer)
 vendor/
 node_modules/
+
+# Respostas do teste em homologacao (dados de clientes)
+saida-homologacao/

@@ -4,8 +4,18 @@ if (!defined("WHMCS")) { die("This file cannot be accessed directly"); }
 /**
  * NfseDiagnostico - Verifica conectividade com a API NFSe Nacional
  */
+require_once __DIR__ . '/NfsePtax.php';
+require_once __DIR__ . '/NfsePdfGenerator.php';
+
 class NfseDiagnostico
 {
+    private array $config;
+
+    public function __construct(array $config = [])
+    {
+        $this->config = $config;
+    }
+
     public function executar(): array
     {
         $r = [];
@@ -17,6 +27,8 @@ class NfseDiagnostico
             'OpenSSL'        => OPENSSL_VERSION_TEXT,
             'IP do servidor' => @gethostbyname(@gethostname()) ?: 'N/A',
             'OS'             => php_uname('s') . ' ' . php_uname('r'),
+            'Dolar (Banco Central)' => $this->dolar(),
+            'Fontes do DANFSe'      => $this->fontes(),
         ];
 
         $r['dns_google']      = $this->dns('google.com');
@@ -40,6 +52,26 @@ class NfseDiagnostico
         $r['ssl_homologacao'] = $this->https('https://sefin.producaorestrita.nfse.gov.br/SefinNacional/', true);
 
         return $r;
+    }
+
+    private function dolar(): string
+    {
+        try {
+            $c = (new NfsePtax())->venda(NfseXmlBuilder::momentoEmissao());
+            return 'R$ ' . number_format($c['taxa'], 4, ',', '.') . ' em ' . date('d/m/Y', strtotime($c['data']));
+        } catch (NfsePtaxException $e) {
+            return 'FALHA: cotacao indisponivel. Faturas em dolar serao recusadas.';
+        }
+    }
+
+    private function fontes(): string
+    {
+        try {
+            $falhas = (new NfsePdfGenerator($this->config))->fontesComFalha();
+        } catch (\Throwable $e) {
+            return 'FALHA: ' . $e->getMessage();
+        }
+        return $falhas ? 'ATENCAO: usa Helvetica no lugar de ' . implode(', ', $falhas) : 'Liberation Sans';
     }
 
     private function dns(string $host): array

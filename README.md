@@ -1,25 +1,31 @@
-# NFS-e Nacional para WHMCS v1.8.3
+# NFS-e Nacional para WHMCS v1.9.0
 
 Addon para emissão de **NFS-e Padrão Nacional** (SefinNacional SPED v1.02) diretamente pelo WHMCS, via API REST com autenticação mTLS (certificado digital A1 ICP-Brasil).
 
 ---
 
-## Correções de 15/12/2026
+## Novidades da 1.9.0
 
-A [revisão 8f267395](https://github.com/eseixas/seixastec-whmcs-nfse/commit/8f26739508863f0edfb4eaa81a308921edc177fb) mantém a versão **1.8.3**. Para saber se a instalação inclui as correções posteriores à publicação da versão, compare os arquivos indicados em [Atualização](#atualização-da-v183).
+- **Cancelamento e recuperação.** O módulo passa a reconhecer a resposta da SEFIN para nota sem evento de cancelamento. Até a 1.8.3, ela era tratada como inconclusiva e o pedido não saía. A busca da nota pela DPS também foi corrigida (erro `E2400`).
+- **DANFSe v2.1.** PDF em uma página, com IBS/CBS, marca de cancelada e aviso de homologação.
+- **Município do tomador.** Usa a tabela oficial do IBGE. Se CEP e cidade não identificam o município, a emissão é recusada.
+- **CNPJ alfanumérico.** Aceito em todo o fluxo, com conferência do dígito verificador.
+- **Cliente no exterior e fatura em dólar.** Grupo `comExt`, exportação de serviço e conversão pela cotação oficial do Banco Central.
 
-- **Hospedagem em Belo Horizonte.** Para páginas eletrônicas com código nacional `010302`, o padrão municipal passou de `009` para `002`. A ajuda distingue dados (`001`), páginas (`002`) e aplicativos (`003`). A atualização preserva os valores salvos. Confira a configuração geral e as regras por produto com a contabilidade antes de mudar o enquadramento.
-- **Cancelamento.** Ao confirmar **Cancelar** nas últimas emissões, o módulo consulta o evento `101101`. Se já houver confirmação para a mesma chave, atualiza o registro sem reenviar. Se a consulta inicial for inconclusiva, interrompe o envio. Após erro ou perda da resposta, consulta novamente. Sem confirmação, confira a nota no [Emissor Nacional](https://www.nfse.gov.br/EmissorNacional) antes de repetir a operação.
-- **Recuperação de nota.** Após falha de comunicação ou erro `E0014`, o módulo consulta a Declaração de Prestação de Serviços (DPS) e busca a nota pela chave. Se houver divergência de chave, DPS, valor ou tomador, confira o motivo no painel e compare a fatura com a nota antes de tentar novamente. Evite uma emissão duplicada.
+**O que foi testado.** Em 28/12/2026, a 1.9.0 emitiu, consultou e cancelou uma nota no ambiente de testes da SEFIN (Produção Restrita). Não foram testados lá: cliente no exterior, fatura em dólar e o endereço de produção. Acompanhe a primeira emissão e o primeiro cancelamento reais.
+
+A lista completa está no [histórico de mudanças](CHANGELOG.md).
 
 ## Funcionalidades
 
 - **Emissão automática** ao criar ou pagar uma fatura, ou **manual** pelo dashboard
+- **Cancelamento** pelo botão nas últimas emissões, com consulta da situação da nota antes do pedido
+- **Recuperação** da nota já autorizada quando a resposta da SEFIN se perde
 - **Dashboard** com estatísticas (emitidas, pendentes, erros) e listagem das últimas notas
 - **Widget na fatura** — botões de emitir, ver e baixar XML diretamente na tela de edição de fatura no admin
 - **Configuração por produto** — código de serviço (LC 116), tributação municipal/nacional e NBS individualmente por produto WHMCS
-- **Diagnóstico de conectividade** — testa DNS, TCP 443 e HTTPS para os endpoints da Receita Federal
-- **PDF DANFSe** — gera PDF oficial com QR-Code para consulta pública nacional
+- **Diagnóstico** — testa DNS, TCP 443 e HTTPS para os endpoints da Receita Federal, a cotação do dólar e as fontes do PDF
+- **PDF DANFSe v2.1** — com QR-Code para consulta pública nacional
 - **Exportar XML/PDF** — baixa ZIP com XMLs ou PDFs de todas as notas de um período
 - **Debug configurável** — salva arquivos `debug_*.xml/txt` apenas quando ativado, preferencialmente em armazenamento protegido fora do webroot (desative em produção)
 - **Idempotência** — retry, timeout e clique duplo reutilizam a mesma DPS; não geram segunda nota na mesma fatura
@@ -33,12 +39,13 @@ A [revisão 8f267395](https://github.com/eseixas/seixastec-whmcs-nfse/commit/8f2
 - TCPDF disponível no WHMCS para geração do DANFSe em PDF
 - Certificado digital **A1 ICP-Brasil** (arquivo `.pfx` / PKCS#12) do prestador de serviços
 - Município aderente ao **Padrão Nacional NFS-e** (`nfse.gov.br`)
+- Saída HTTPS do servidor para `sefin.nfse.gov.br` (produção), `sefin.producaorestrita.nfse.gov.br` (testes), `viacep.com.br` (município pelo CEP) e `olinda.bcb.gov.br` (faturas em dólar)
 
 ---
 
 ## Instalação
 
-1. Copie as pastas `modules/` e `includes/` para a raiz do seu WHMCS, respeitando a estrutura:
+1. Baixe `nfse_nacional_1.9.0.zip` na [release v1.9.0](https://github.com/eseixas/seixastec-whmcs-nfse/releases/tag/v1.9.0) e copie as pastas `modules/` e `includes/` para a raiz do seu WHMCS, respeitando a estrutura:
 
 ```
 modules/addons/nfse_nacional/
@@ -57,11 +64,14 @@ includes/hooks/nfse_nacional_hooks.php
 
 ---
 
-## Atualização da v1.8.3
+## Atualização (1.8.3 → 1.9.0)
 
-1. Salve uma cópia dos arquivos fora da pasta pública e teste a restauração em uma pasta isolada.
-2. Partindo da v1.8.3 original, atualize em `modules/addons/nfse_nacional/` os arquivos `nfse_nacional.php`, `lib/NfseApiClient.php`, `lib/NfseService.php` e `lib/NfseXmlBuilder.php`. Preserve certificados, configurações e armazenamento protegido.
-3. Compare os quatro arquivos com a revisão indicada acima. Confira a sintaxe com `php -l` e abra o painel. Em caso de falha, restaure os quatro arquivos juntos e repita as verificações.
+1. Salve uma cópia de `modules/addons/nfse_nacional/` fora da pasta pública.
+2. Substitua a pasta `modules/addons/nfse_nacional/`, sem apagar `certs/`. Há quatro arquivos novos em `lib/`: `NfseDocumento.php`, `NfseMunicipios.php`, `NfsePtax.php` e `municipios_ibge.php`, além da pasta `fontes/`. Não há mudança no banco.
+3. Clientes no exterior: os campos *Exterior* já vêm para exportação de serviço. Cadastre o número fiscal (NIF) no Tax ID de cada cliente. Se o cliente não tiver número, escolha o motivo em *Exterior - Cliente sem NIF*, que vale para todos os clientes sem número. Sem NIF e sem motivo, a nota é recusada. Para exportação, inclua também em *Exterior - Clientes com resultado fora do Brasil* o ID de cada cliente que usa o serviço fora do Brasil. Sem o ID, a nota de exportação é recusada. Se o cliente usa o serviço no Brasil, não é exportação e há ISS: não inclua o ID e consulte a contabilidade.
+4. Fontes do DANFSe: a Liberation Sans acompanha o addon, na pasta `fontes/`. Não há arquivo para copiar. Na primeira nota em PDF, o addon grava a versão convertida na pasta `fontes` do armazenamento protegido, que precisa de escrita para o PHP. Se falhar, o PDF usa Helvetica.
+5. Abra *Diagnóstico* e confira a cotação do dólar e as fontes. O servidor precisa acessar `olinda.bcb.gov.br`.
+6. Confira a sintaxe com `php -l` e abra o painel. Em caso de falha, restaure a pasta inteira.
 
 Para versões anteriores, consulte o [histórico de mudanças](CHANGELOG.md). Os procedimentos abaixo são específicos das versões indicadas.
 
@@ -95,11 +105,23 @@ Na raiz do repositório (PHP 8.1+, sem WHMCS):
 ```bash
 php tests/run.php
 php tests/reconciliar.php
+php tests/emissao.php
+php tests/roteiro.php
 ```
+
+Para desenhar o DANFSe e validar a DPS assinada no esquema oficial, informe `NFSE_TCPDF=/caminho/tcpdf.php` e `NFSE_XSD_DIR=/pasta/1.02` antes do primeiro comando. Sem eles, essas partes aparecem como `SKIP`.
+
+Para o teste real em Produção Restrita, sem valor fiscal, copie o pacote para fora da pasta pública do servidor e rode com o usuário da conta do WHMCS:
+
+```bash
+php tests/emitir_teste_restrita.php --whmcs=/caminho/do/whmcs --fatura=ID [--com-ibscbs]
+```
+
+O roteiro emite, consulta e cancela uma nota com esta cópia, sem instalar nada e sem gravar no banco. Também confere o PDF e, em resultado separado, o acesso ao Banco Central. Se parar no meio, rode de novo na mesma cópia: ele retoma a nota já enviada. Cada cópia emite no máximo uma vez, mesmo que a nota seja recusada. Os arquivos ficam em `saida-homologacao/` e contêm dados do cliente.
 
 Cobre política de emissão (idempotência), storage fora do webroot, resolução `packageid`, `totTrib`, endereço estrangeiro e `xDescServ`. Inclui regressões de escape de mensagens, Clientes, CSRF, upload e falhas de exportação ZIP/PDF com mocks, tags, aspas e UTF-8 inválido; preserva links e botões fixos.
 
-Na revisão `8f267395`, passaram 137 verificações do primeiro comando e oito simulações do segundo (cinco de cancelamento e três de recuperação). Sem `ext-zip`, os testes de ZIP podem aparecer como `SKIP`. Ainda falta validar as novas consultas na SEFIN em Produção Restrita e conferir as mensagens no painel autenticado.
+Na 1.9.0, passaram 363 verificações do primeiro comando e 14 simulações do segundo (11 de cancelamento e três de recuperação). Sem `ext-zip`, os testes de ZIP podem aparecer como `SKIP`. Ainda falta conferir as mensagens no painel autenticado.
 
 ---
 
@@ -107,16 +129,36 @@ Na revisão `8f267395`, passaram 137 verificações do primeiro comando e oito s
 
 | Campo | Descrição |
 |-------|-----------|
-| CNPJ do Prestador | Somente números |
+| CNPJ do Prestador | Com ou sem pontuação; aceita o CNPJ alfanumérico |
 | Inscrição Municipal | Cadastro na prefeitura |
 | Razão Social | Nome da empresa |
 | Regime Tributário | Simples Nacional, Excesso ou Normal |
 | Alíquota ISS (%) | Alíquota do ISS (ex: `2.00`) |
+| Optante pelo Simples Nacional | `Optante (ME/EPP)`, `Optante (MEI)` ou `Nao Optante` |
+| Incentivador Cultural | `Sim` ou `Nao`. Não é enviado na nota |
+| Item da Lista de Serviço (LC 116) | Valor sugerido ao configurar um produto. Padrão `01.03` |
+| Código Tributação Município (cTribMun) | Padrão `002`. Em Belo Horizonte, com `010302`: dados `001`, páginas `002`, aplicativos e sistemas `003` |
+| Código Tributação Nacional | Usado quando o produto não tem código próprio. Padrão `010302` |
+| Código NBS | Usado quando o produto não tem código próprio. Padrão `115061000` |
+| IBS/CBS - CST, cClassTrib e cIndOp | Classificação para clientes no Brasil. Padrão `000` / `000001` / `100301` |
+| Exterior - Tributação do ISSQN | `1` tributável ou `3` exportação. Padrão `3` |
+| Exterior - Clientes com resultado fora do Brasil | IDs dos clientes confirmados, separados por vírgula. Obrigatório para exportação (ISSQN `3` ou cClassTrib `410004`). Padrão vazio |
+| Exterior - Modo de Prestação | Campo `mdPrestacao`. Padrão `1` (transfronteiriço). O `2` não é aceito com exportação |
+| Exterior - Compartilhar com o MDIC | Campo `mdic`. Padrão `0` (não enviar) |
+| Exterior - Cliente sem NIF | Motivo enviado quando falta o número fiscal. Sem padrão |
+| Exterior - IBS/CBS CST, cClassTrib e cIndOp | Classificação só para clientes no exterior. Padrão `410` / `410004` / vazio |
+| Percentual Total de Tributos SN (%) | Campo `pTotTribSN`. Padrão `6.00` |
+| Tipo Retenção ISSQN | Não retido, retido pelo tomador ou retido pelo intermediário |
+| Discriminação Padrão do Serviço | Usado quando a fatura não tem itens com descrição |
+| Código Município de Prestação (IBGE) | Padrão `3106200` (Belo Horizonte) |
 | Ambiente | `Producao Restrita (Testes)` ou `Producao` |
 | Modo de Emissão | `Manual`, `Ao emitir a fatura` ou `Ao pagar a fatura` |
 | Debug | Ativa/desativa geração de arquivos de debug |
 | Caminho de Armazenamento Protegido | Fora do webroot. Padrão `{ROOTDIR}/../nfse_nacional_data`. Aceita `{ROOTDIR}` |
 | Número DPS Inicial | Evitar conflito com outro sistema emissor |
+| Série da NFS-e | Série da DPS. Padrão `2` |
+
+A atualização preserva os valores salvos. Confira os códigos de serviço com a contabilidade antes de mudar o enquadramento.
 
 ---
 
@@ -130,14 +172,25 @@ Na revisão `8f267395`, passaram 137 verificações do primeiro comando e oito s
 
 ---
 
+## Cancelamento e recuperação
+
+- **Cancelar.** O módulo consulta o evento `101101` antes de enviar. Se a nota já estiver cancelada, só atualiza o registro. Se a consulta for inconclusiva, não envia o pedido. Depois do envio sem confirmação, consulta de novo. Se continuar sem confirmação, confira a nota no [Emissor Nacional](https://www.nfse.gov.br/EmissorNacional) antes de repetir.
+- **Recuperar.** Após falha de comunicação ou erro `E0014`, o módulo consulta a Declaração de Prestação de Serviços (DPS) e busca a nota pela chave. Se houver divergência de chave, DPS, valor ou tomador, compare a fatura com a nota antes de tentar novamente, para não emitir em duplicidade.
+
+---
+
 ## Estrutura do Projeto
 
 ```
 modules/addons/nfse_nacional/
 ├── nfse_nacional.php          ← Config, activate, output, migrations
+├── fontes/                    ← Liberation Sans do DANFSe e sua licença (SIL OFL 1.1)
 └── lib/
     ├── NfseApiClient.php      ← Cliente REST SefinNacional (mTLS direto)
-    ├── NfsePdfGenerator.php   ← Geração do DANFSe PDF com QR-Code oficial
+    ├── NfsePdfGenerator.php   ← DANFSe v2.1 em PDF com QR-Code oficial
+    ├── NfseDocumento.php      ← CPF e CNPJ, inclusive alfanumérico
+    ├── NfseMunicipios.php     ← Código e nome dos municípios (municipios_ibge.php)
+    ├── NfsePtax.php           ← Cotação oficial do dólar no Banco Central
     ├── NfseXmlBuilder.php     ← Geração do XML DPS (SPED v1.02)
     ├── NfseSigner.php         ← Assinatura RSA-SHA256 + C14N Exclusive WithComments
     ├── NfseService.php        ← Orquestra emissão, consulta e lógica de negócio
@@ -151,7 +204,15 @@ includes/hooks/
 └── nfse_nacional_hooks.php    ← Hooks InvoiceCreation, InvoicePaid e widget admin
 
 tests/
+├── pasta_temporaria.php       ← Pasta exclusiva de cada execução dos testes
+├── conformidade.php           ← Exterior, municípios, CNPJ e DANFSe (incluído por run.php)
+├── emissao.php                ← Emissão pelo serviço com banco e API simulados
+├── api_client.php             ← Respostas simuladas da SEFIN (incluído por run.php)
+├── security.php               ← Escape, CSRF, upload e exportação (security-capsule.php simula o banco)
 ├── reconciliar.php            ← Simulações de cancelamento e recuperação
+├── roteiro.php                ← Teste do roteiro de homologação, sem rede
+├── emitir_teste_restrita.php  ← Teste real em Produção Restrita
+├── homologacao.php            ← Etapas do teste real
 └── run.php                    ← Testes de política, storage e XML (sem WHMCS)
 ```
 
@@ -177,8 +238,9 @@ Tabelas criadas automaticamente na primeira carga:
 - O certificado digital **não deve ser versionado**. Novos uploads gravam fora do webroot (`{ROOTDIR}/../nfse_nacional_data` por padrão). O diretório legado `certs/` continua só para leitura.
 - A senha do certificado é gravada com `encrypt()` / `decrypt()` do WHMCS. O formato legado continua apenas para leitura/migração.
 - Configuração por produto aplica-se a itens de fatura do tipo **Hosting** (`tblhosting.packageid`). Não use o `relid` da fatura como ID de produto.
-- Reforma Tributária (leiaute DPS 1.02 / NT 009): a DPS envia `finNFSe`, `indDest` e o grupo `IBSCBS` (`cIndOp`, `CST`, `cClassTrib`), configuráveis em *IBS/CBS - CST/cClassTrib/cIndOp* (padrão `000`/`000001`/`100301`). Não optante envia sempre; optante do Simples Nacional envia a partir da competência 01/01/2027. Para tomador no exterior (exportação) ajuste CST/cClassTrib/cIndOp com seu contador.
-- Simples Nacional envia `pTotTribSN`. Não optante envia o grupo `pTotTrib` (sem `pTotTribSN`). Tomador no exterior usa `endExt`.
+- Reforma Tributária (leiaute DPS 1.02 / NT 009): a DPS envia `finNFSe`, `indDest` e o grupo `IBSCBS` (`cIndOp`, `CST`, `cClassTrib`), configuráveis em *IBS/CBS - CST/cClassTrib/cIndOp* (padrão `000`/`000001`/`100301`). Não optante envia sempre; optante do Simples Nacional envia a partir da competência 01/01/2027. Tomador no exterior usa os campos *Exterior - IBS/CBS*.
+- Simples Nacional envia `pTotTribSN`. Não optante envia o grupo `pTotTrib` (sem `pTotTribSN`). Tomador no exterior usa `endExt` e `comExt`. O `comExt` informa sempre: sem vínculo entre as partes, sem mecanismo de fomento e sem movimentação temporária de bens.
+- A fatura pode estar em real ou dólar. O dólar é convertido pela PTAX de venda do dia anterior à emissão da nota. Outras moedas são recusadas.
 - A discriminação da nota (`xDescServ`) vem dos **itens da fatura**, não do campo Notes.
 - Retry de emissão reutiliza o mesmo número de DPS quando a nota ainda não está `emitida` (exceto após cancelamento).
 - O QR-Code do DANFSe usa a URL oficial `https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave={chave}`.

@@ -5,6 +5,8 @@
 error_reporting(E_ALL);
 ini_set('display_errors', '1');
 // Isolated session for controller regression tests, before any output.
+require __DIR__ . '/pasta_temporaria.php';
+session_save_path($pastaTeste);
 session_id('nfse-test-' . bin2hex(random_bytes(8)));
 session_start();
 
@@ -25,13 +27,6 @@ if (!function_exists('mb_strlen')) {
     }
 }
 
-$root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'nfse_whmcs_root';
-if (!is_dir($root)) {
-    mkdir($root, 0700, true);
-}
-if (!defined('ROOTDIR')) {
-    define('ROOTDIR', $root);
-}
 
 require_once dirname(__DIR__) . '/modules/addons/nfse_nacional/lib/NfseEmissionPolicy.php';
 require_once dirname(__DIR__) . '/modules/addons/nfse_nacional/lib/NfseStorage.php';
@@ -109,7 +104,7 @@ check($inside['ok'] === false, 'storage_path dentro do ROOTDIR e recusado');
 $empty = NfseStorage::resolveBase(['storage_path' => '']);
 check($empty['ok'] === true, 'storage vazio usa default fora do webroot');
 check(NfseStorage::isOutsideWebRoot($empty['base']), 'default fica fora do ROOTDIR');
-check(!str_contains(str_replace('\\', '/', $empty['base']), '/nfse_whmcs_root/'), 'default nao e filho do ROOTDIR');
+check(!str_contains(str_replace('\\', '/', $empty['base']), str_replace('\\', '/', ROOTDIR) . '/'), 'default nao e filho do ROOTDIR');
 
 $okPath = NfseStorage::resolveBase(['storage_path' => '{ROOTDIR}/../nfse_nacional_data']);
 check($okPath['ok'] === true, '{ROOTDIR}/../nfse_nacional_data e aceito');
@@ -149,7 +144,7 @@ check($pid === 0, 'sem lookup nao inventa product_id');
 // --- 4. totTrib / endereco / xDescServ -------------------------------------
 
 $cfg = [
-    'cnpj' => '12345678000199',
+    'cnpj' => '12345678000195',
     'im' => '1234',
     'codigo_municipio_prestacao' => '3106200',
     'ambiente' => 'Producao Restrita (Testes)',
@@ -209,6 +204,7 @@ $br = [
     'address1' => 'Rua A, 100',
     'address2' => '',
     'email' => 'a@b.com',
+    'moeda' => 'BRL',
 ];
 $xmlBr = $builder->buildDps($invoice, $br, 1);
 check(str_contains($xmlBr, '<cTribMun>001</cTribMun>'), 'preserva codigo configurado');
@@ -228,7 +224,7 @@ check(str_contains($xmlBr, '<tpEmit>1</tpEmit><finNFSe>0</finNFSe><cLocEmi>'), '
 check(str_contains($xmlBr, '</toma><indDest>0</indDest><serv>'), 'DPS informa indDest apos toma');
 check(str_contains($xmlBr, '</cNBS><xDescServ>'), 'cServ: cNBS antes de xDescServ');
 // SN: IBSCBS obrigatorio a partir da competencia 2027 (dCompet vem do relogio).
-$snEm2027 = (new DateTime('@' . (time() - 600)))->setTimezone(new DateTimeZone('America/Sao_Paulo'))->format('Y-m-d') >= '2027-01-01';
+$snEm2027 = NfseXmlBuilder::momentoEmissao()->format('Y-m-d') >= '2027-01-01';
 check(str_contains($xmlBr, '<IBSCBS>') === $snEm2027, 'SN envia IBSCBS somente a partir de 2027');
 
 $naoOpt = new NfseXmlBuilder(array_merge($cfg, ['optante_simples' => 'Nao Optante']));
@@ -262,7 +258,15 @@ foreach (['NFS123', $chaveTeste . "\n"] as $chaveRuim) {
 $it = $br;
 $it['country'] = 'IT';
 $it['tax_id'] = 'IT 12345678901';
-$xmlIt = $builder->buildDps($invoice, $it, 1);
+$it['city'] = 'Milano';
+$it['state'] = 'MI';
+$it['postcode'] = '20121';
+$cfgExterior = array_merge($cfg, [
+    'exp_trib_issqn' => '3 - Exportacao de servico', 'exp_md_prestacao' => '1 - Transfronteirico', 'exp_mdic' => '0 - Nao enviar',
+    'exp_ibscbs_cst' => '410', 'exp_ibscbs_cclasstrib' => '410004', 'exp_clientes_resultado' => '7, 1',
+]);
+$exterior = new NfseXmlBuilder($cfgExterior);
+$xmlIt = $exterior->buildDps($invoice, $it, 1);
 check(str_contains($xmlIt, '<NIF>IT12345678901</NIF>') && !str_contains($xmlIt, '<CPF>'), 'VAT estrangeiro de 11 digitos vai como NIF, nao CPF');
 
 $us = $br;
@@ -271,7 +275,7 @@ $us['city'] = 'New York';
 $us['state'] = 'NY';
 $us['postcode'] = '10001';
 $us['tax_id'] = '12-3456789';
-$xmlUs = $builder->buildDps($invoice, $us, 1);
+$xmlUs = $exterior->buildDps($invoice, $us, 1);
 check(str_contains($xmlUs, '<endExt>'), 'tomador estrangeiro usa endExt');
 check(!str_contains($xmlUs, '<endNac>'), 'tomador estrangeiro nao usa endNac');
 check(str_contains($xmlUs, '<cPais>US</cPais>'), 'endExt informa pais ISO');
@@ -309,6 +313,7 @@ check($taxFat['ok'] === true, 'impostos da fatura entram na conferencia');
 
 require __DIR__ . '/api_client.php';
 require __DIR__ . '/security.php';
+require __DIR__ . '/conformidade.php';
 
 echo "\n{$passed} ok, {$failed} falha(s)\n";
 exit($failed === 0 ? 0 : 1);

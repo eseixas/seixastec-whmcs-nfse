@@ -112,7 +112,7 @@ check(str_contains($html, 'Datas invalidas.'), 'exportar mantem validacao de dat
 // Execute the actual ZIP failure aggregation. No certificate exists in this
 // unique storage location; an empty verification code also prevents API lookup.
 if (class_exists(ZipArchive::class)) {
-    $reflection->getProperty('config')->setValue($controller, ['storage_path' => sys_get_temp_dir() . '/nfse-security-' . bin2hex(random_bytes(8))]);
+    $reflection->getProperty('config')->setValue($controller, ['storage_path' => dirname(ROOTDIR) . '/security']);
     \WHMCS\Database\Capsule::$exportRows = [(object) [
         'invoice_id' => $invalidUtf8 . $hostile, 'numero_nfse' => '1', 'emitida_em' => '2026-09-01',
         'xml_enviado' => '<DPS/>', 'xml_retorno' => '', 'codigo_verificacao' => '',

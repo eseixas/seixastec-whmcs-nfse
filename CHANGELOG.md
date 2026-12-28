@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.9.0] - 2026-12-28
+
+Conformidade com o leiaute 1.02, o Anexo I de 10/12/2026 e a NT 008 v1.03.01.
+
+- **Cliente no exterior:** a DPS passa a enviar o grupo `comExt` (E0330) e, na exportação, `tribISSQN` 3 com `cPaisResult` (E0590) e sem retenção (E0580). O IBS/CBS usa campos próprios. As opções *Exterior* vêm preenchidas para exportação do item 01.08: ISS `3`, modo `1` (transfronteiriço), MDIC `0`, CST `410` e cClassTrib `410004`. A exportação só é emitida para clientes confirmados em *Exterior - Clientes com resultado fora do Brasil*, que vem vazio, e é recusada com o modo `2` (consumo no Brasil). O motivo da falta de NIF não tem padrão. Endereço incompleto e cliente sem NIF e sem motivo também são recusados (o motivo `0`, enviado antes, é rejeitado pela regra E0226).
+- **Fatura em dólar:** é convertida pela PTAX de venda do dia anterior à competência ou, sem divulgação nesse dia, pela última disponível (Decreto 12.955/2026, art. 13, § 4º). A nota informa o serviço em reais e registra o valor original e a cotação na descrição. Para cliente no exterior, o grupo `comExt` também leva `tpMoeda` `220` e o valor original em `vFatura`. A margem de 10 minutos do relógio não volta mais para o dia anterior. Sem resposta do Banco Central, a emissão é recusada. Antes, US$ 100 saíam como R$ 100. Outras moedas continuam recusadas.
+- **Fontes do DANFSe:** usa a Liberation Sans, livre (SIL OFL 1.1) e com as medidas da Arial, em negrito nos títulos e normal nos conteúdos. Os arquivos acompanham o addon. A NT 008 pede Arial e Microsoft Sans Serif, que exigem licença da Microsoft. Se a fonte não puder ser carregada, usa Helvetica, e o diagnóstico avisa. O diagnóstico também mostra a cotação do dólar.
+- **Município do tomador:** quando CEP e cidade/UF não identificam o município, a emissão é recusada. Antes, a nota saía com o município do prestador. O mapa interno de 112 cidades tinha 11 códigos errados (Sete Lagoas, Divinópolis, Mogi das Cruzes, Campo Mourão, Itajaí, Camacan, Vila Velha, Serra, Cachoeiro de Itapemirim, Sinop e Nossa Senhora do Socorro) e foi trocado pela tabela oficial do IBGE, com 5.571 municípios. Falha de rede na consulta do CEP não fica mais gravada por um dia.
+- **CNPJ alfanumérico:** aceito no prestador, no tomador, na DPS, no cancelamento, na consulta por chave, nos nomes de arquivo e no DANFSe. O dígito verificador é conferido em todo CNPJ, com ou sem letras (E0080 e E0188), inclusive o do prestador na emissão e no cancelamento.
+- **DANFSe v2.1:** novo desenho em uma página, com IBS/CBS, Simples Nacional, destinatário, marca CANCELADA e aviso de homologação. Corrige campos que saíam vazios (valor do serviço, alíquota, retenção, tributos) e a troca entre Imunidade, Exportação e Não Incidência.
+- **IBS/CBS no exterior:** operação tributada com `cIndOp` de incidência no domicílio do cliente (`100101`, `100301`, `100501`) é recusada antes de assinar, porque exige CPF/CNPJ e endereço no Brasil (E0239 e E0243).
+- **Cancelamento:** sem evento registrado, a SEFIN responde 404 em JSON sem o campo `erro`. O addon tratava essa resposta como inconclusiva e não enviava o cancelamento. Agora ela conta como ausência de evento, se vier exatamente com data válida (e fuso válido, quando informado), versão preenchida e o ambiente consultado. Qualquer outro 404 sem `erro` nem `erros` continua inconclusivo.
+- **Recuperação pela DPS:** a consulta `GET /dps/{id}` envia só os 42 números. Com o prefixo `DPS`, a SEFIN recusava com E2400, e a fatura ficava pendente.
+- **Teste em homologação:** `tests/emitir_teste_restrita.php` emite, consulta e cancela uma nota sem valor fiscal com a cópia nova, antes de instalar. Não grava no WHMCS.
+- Uma DPS pendente continua sendo reenviada e recuperada sem passar pelas novas validações.
+
 ## [1.8.3] - 2026-12-15
 
 - **Cancelamento no leiaute oficial 1.02:** o evento passa a ser um `pedRegEvento` (`versao="1.02"`, `infPedReg` com `Id` `PRE` + chave + `101101` e grupo `e101101`), assinado em `infPedReg` e enviado como `pedidoRegistroEventoXmlGZipB64`. O formato anterior (`evCancNFSe` 1.00) não existe no XSD e seria recusado. Motivo enviado: 9 (Outros). Chave de acesso inválida é recusada antes de assinar.

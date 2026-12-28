@@ -2,6 +2,11 @@
 if (!defined("WHMCS")) { die("This file cannot be accessed directly"); }
 
 require_once __DIR__ . '/NfseStorage.php';
+require_once __DIR__ . '/NfseDocumento.php';
+require_once __DIR__ . '/NfseMunicipios.php';
+
+/** Cadastro do cliente ou configuracao do addon impede a nota; a mensagem e para o usuario. */
+class NfseClienteInvalidoException extends \Exception {}
 
 /**
  * NfseXmlBuilder
@@ -16,6 +21,7 @@ require_once __DIR__ . '/NfseStorage.php';
 class NfseXmlBuilder
 {
     private $config;
+    private array $municipioPorCep = array();
 
     public function __construct($config)
     {
@@ -33,14 +39,21 @@ class NfseXmlBuilder
      */
     public function buildDps($invoice, $client, $nDps)
     {
-        $cnpj      = preg_replace('/\D/', '', $this->config['cnpj']);
+        $erro = $this->validarCliente($client);
+        if ($erro !== null) {
+            throw new NfseClienteInvalidoException($erro);
+        }
+        $exterior  = !self::isClienteBrasileiro($client);
+        if ($client['moeda'] !== 'BRL' && empty($invoice['cambio'])) {
+            throw new NfseClienteInvalidoException('Fatura em ' . $client['moeda'] . ' sem conversao para reais. A nota nao foi emitida.');
+        }
+
+        $cnpj      = $this->cnpjPrestador();
         $im        = preg_replace('/\D/', '', $this->config['im']);
         $cLocEmi   = preg_replace('/\D/', '', $this->config['codigo_municipio_prestacao'] ?? '3106200');
 
-        // Subtrai 600s (10 min) para evitar E0008 (clock skew) e forca timezone de Brasilia
-        // A API da SefinNacional parece ignorar o offset +00:00 e faz comparacao de string, entao forcamos -03:00
-        $dt = new \DateTime('@' . (time() - 600));
-        $dt->setTimezone(new \DateTimeZone('America/Sao_Paulo'));
+        // A conversao de moeda fixa o momento: a cotacao e a do dia anterior a esta competencia.
+        $dt        = $invoice['cambio']['emissao'] ?? self::momentoEmissao();
         $dhEmi     = $dt->format('Y-m-d\TH:i:sP');
         $dCompet   = $dt->format('Y-m-d');
         $serie     = trim($this->config['serie'] ?? '2') ?: '2';
@@ -114,8 +127,16 @@ class NfseXmlBuilder
             $tpRetISSQN = '3';
         }
 
+        // 1 = Operacao tributavel; 3 = Exportacao, sem retencao (E0580) e com o pais do resultado (E0590).
+        $tribISSQN  = $exterior ? $this->opcaoExterior('exp_trib_issqn') : '1';
+        $paisResult = '';
+        if ($tribISSQN === '3') {
+            $tpRetISSQN = '1';
+            $paisResult = '<cPaisResult>' . self::paisIso($client) . '</cPaisResult>';
+        }
+
         // Tomador
-        list($tomadorXml, $cMunToma) = $this->buildTomador($client);
+        $tomadorXml = $this->buildTomador($client);
 
         // Monta XML compacto (sem newlines desnecessarios - igual ao XML real do projeto)
         $x = '<?xml version="1.0" encoding="UTF-8"?>';
@@ -159,6 +180,9 @@ class NfseXmlBuilder
         $x .= '<cNBS>' . htmlspecialchars($cNbs, ENT_QUOTES, 'UTF-8') . '</cNBS>';
         $x .= '<xDescServ>' . htmlspecialchars($xDescServ, ENT_QUOTES, 'UTF-8') . '</xDescServ>';
         $x .= '</cServ>';
+        if ($exterior) {
+            $x .= $this->buildComExtXml($invoice);
+        }
         $x .= '</serv>';
 
         // Valores
@@ -168,7 +192,7 @@ class NfseXmlBuilder
         $x .= '</vServPrest>';
         $x .= '<trib>';
         $x .= '<tribMun>';
-        $x .= '<tribISSQN>1</tribISSQN>';
+        $x .= '<tribISSQN>' . $tribISSQN . '</tribISSQN>' . $paisResult;
         $x .= '<tpRetISSQN>' . $tpRetISSQN . '</tpRetISSQN>';
         $x .= '</tribMun>';
         $x .= $this->buildTotTribXml($opSimpNac, $pTotTribSN);
@@ -177,7 +201,7 @@ class NfseXmlBuilder
 
         // IBSCBS: obrigatorio para nao optante desde 2026 e para optante do SN a partir de 01/01/2027.
         if ($opSimpNac === '1' || $dCompet >= '2027-01-01') {
-            $x .= $this->buildIbsCbsXml();
+            $x .= $this->buildIbsCbsXml($exterior);
         }
 
         $x .= '</infDPS>';
@@ -196,7 +220,7 @@ class NfseXmlBuilder
      */
     public function buildCancelamento($nNFSe, $chaveAcesso = '', $nDFSe = '')
     {
-        $cnpj    = preg_replace('/\D/', '', $this->config['cnpj']);
+        $cnpj    = $this->cnpjPrestador();
         $rawAmb = $this->config['ambiente'] ?? 'Producao Restrita (Testes)';
         $ambNorm2 = (strpos($rawAmb, '=') !== false) ? trim(explode('=', $rawAmb)[0]) : trim($rawAmb);
         $tpAmb   = ($ambNorm2 === 'producao' || $ambNorm2 === 'Producao') ? '1' : '2';
@@ -231,6 +255,16 @@ class NfseXmlBuilder
     }
 
     // --- Helpers -------------------------------------------------------------
+
+    /** CNPJ do addon com o DV conferido (E0080). */
+    private function cnpjPrestador(): string
+    {
+        $cnpj = NfseDocumento::normalizar((string)($this->config['cnpj'] ?? ''));
+        if (!NfseDocumento::cnpjValido($cnpj)) {
+            throw new NfseClienteInvalidoException('CNPJ do Prestador ausente ou invalido na configuracao do addon. Confira os digitos verificadores.');
+        }
+        return $cnpj;
+    }
 
     /**
      * Item Hosting: relid = tblhosting.id; product_id = tblhosting.packageid.
@@ -269,25 +303,35 @@ class NfseXmlBuilder
     /**
      * Grupo IBSCBS da DPS (CST, cClassTrib e cIndOp vindos da configuracao).
      * Padrao 000/000001/100301 = tributacao integral, local do adquirente (Anexo VIII; vale para itens 01.01-01.04, 01.06, 01.08, 08.02 online).
+     * Cliente no exterior usa os campos exp_*. Padrao 410/410004 = exportacao de servicos, imune (LC 214/2025, arts. 8 e 80).
      */
-    public function buildIbsCbsXml(): string
+    public function buildIbsCbsXml(bool $exterior = false): string
     {
         // Padrao so para campo vazio: '0' e invalido e deve ser recusado, nao trocado.
-        $cfg = function ($key, $padrao) {
+        $cfg = function ($key, $padrao) use ($exterior) {
+            if ($exterior) { // nunca salvo = regra de exportacao; apagado no painel = recusa
+                return trim((string)($this->config['exp_' . $key] ?? self::EXP_IBSCBS[$key]));
+            }
             $v = trim((string)($this->config[$key] ?? ''));
             return $v === '' ? $padrao : $v;
         };
         $cst        = $cfg('ibscbs_cst', '000');
         $cClassTrib = $cfg('ibscbs_cclasstrib', '000001');
         $cIndOp     = $cfg('ibscbs_cindop', '100301');
-        if (!preg_match('/^\d{3}$/', $cst) || !preg_match('/^\d{6}$/', $cClassTrib) || !preg_match('/^\d{6}$/', $cIndOp)) {
-            throw new \Exception('Configuracao IBS/CBS invalida: CST deve ter 3 digitos, cClassTrib e cIndOp 6 digitos.');
-        }
-        if (strpos($cClassTrib, $cst) !== 0) {
-            throw new \Exception('Configuracao IBS/CBS invalida: cClassTrib ' . $cClassTrib . ' deve comecar pelo CST ' . $cst . '.');
-        }
         // shortcut: lista fixa de CST sem tributacao (ind_gIBSCBS = 0); consultar a calculadora se usar outros CST.
         $tributado  = !in_array($cst, array('400', '410', '820'), true);
+        $semIndOp   = $exterior && !$tributado && $cIndOp === '';
+        if (!preg_match('/^\d{3}$/', $cst) || !preg_match('/^\d{6}$/', $cClassTrib) || (!$semIndOp && !preg_match('/^\d{6}$/', $cIndOp))) {
+            throw new NfseClienteInvalidoException('Configuracao IBS/CBS ' . ($exterior ? 'para cliente no exterior ausente ou ' : '') . 'invalida: CST deve ter 3 digitos, cClassTrib e cIndOp 6 digitos.');
+        }
+        if (strpos($cClassTrib, $cst) !== 0) {
+            throw new NfseClienteInvalidoException('Configuracao IBS/CBS invalida: cClassTrib ' . $cClassTrib . ' deve comecar pelo CST ' . $cst . '.');
+        }
+        // E0239/E0243: com incidencia no domicilio do adquirente (Anexo VIII), ele precisa de CPF/CNPJ e endereco no Brasil.
+        if ($exterior && $tributado && in_array($cIndOp, array('100101', '100301', '100501'), true)) {
+            throw new NfseClienteInvalidoException('Cliente no exterior: "Exterior - IBS/CBS cIndOp" ' . $cIndOp . ' indica tributacao no domicilio do cliente, '
+                . 'que exige CPF/CNPJ e endereco no Brasil. Revise o CST, o cClassTrib e o cIndOp com a contabilidade.');
+        }
 
         $x = '<IBSCBS>';
         if ($tributado) {
@@ -333,16 +377,99 @@ class NfseXmlBuilder
                 $items[] = $desc;
             }
         }
-        if ($items) {
-            return mb_substr(implode(' | ', $items), 0, 2000, 'UTF-8');
+        $texto = $items ? implode(' | ', $items) : trim((string)($this->config['discriminacao_padrao'] ?? ''));
+        $texto = $texto !== '' ? $texto : 'Servicos de tecnologia';
+        $sufixo = '';
+        if (!empty($invoice['cambio'])) {
+            $c = $invoice['cambio'];
+            $sufixo = ' | Valor original: US$ ' . number_format($c['valor'], 2, ',', '.') . '. Convertido pela PTAX de venda de '
+                . date('d/m/Y', strtotime($c['data'])) . ': R$ ' . number_format($c['taxa'], 4, ',', '.') . '.';
         }
-        $padrao = trim((string)($this->config['discriminacao_padrao'] ?? 'Servicos de tecnologia'));
-        return mb_substr($padrao !== '' ? $padrao : 'Servicos de tecnologia', 0, 2000, 'UTF-8');
+        return mb_substr($texto, 0, 2000 - mb_strlen($sufixo, 'UTF-8'), 'UTF-8') . $sufixo;
     }
 
     /**
-     * Retorna [xmlTomador, cMunTomador]
+     * Confere tudo que depende do cadastro do cliente e das opcoes de exterior. Chamado por buildDps.
+     * Retorna mensagem de erro ou null se OK.
      */
+    public function validarCliente(array $client): ?string
+    {
+        $erro = self::validarDocumentoTomador($client);
+        if ($erro !== null) {
+            return $erro;
+        }
+        $nome = self::nomeCliente($client);
+
+        // Ausente ou vazia: nao foi possivel identificar a moeda. Nunca presume real.
+        $moeda = $client['moeda'] ?? '';
+        if (!isset(self::MOEDAS[$moeda])) {
+            return 'A moeda do cliente ' . $nome . ' e ' . ($moeda ?: 'desconhecida') . '. O addon emite para faturas em '
+                . 'real (BRL) ou dolar (USD). A nota nao foi emitida.';
+        }
+
+        if (self::isClienteBrasileiro($client)) {
+            if ($this->codigoMunicipio($client) === null) {
+                return 'Municipio do cliente ' . $nome . ' nao identificado (CEP "' . ($client['postcode'] ?? '')
+                    . '", cidade "' . ($client['city'] ?? '') . '", UF "' . ($client['state'] ?? '')
+                    . '"). Corrija o endereco no cadastro. Se estiver correto, tente de novo: a consulta do CEP pode estar fora do ar.';
+            }
+            return null;
+        }
+
+        $faltam = array();
+        if (!preg_match('/^[A-Z]{2}$/', self::paisIso($client))) {
+            $faltam[] = 'pais (2 letras)';
+        }
+        foreach (array('address1' => 'endereco', 'city' => 'cidade', 'state' => 'estado ou provincia') as $campo => $rotulo) {
+            if (trim((string)($client[$campo] ?? '')) === '') {
+                $faltam[] = $rotulo;
+            }
+        }
+        if (self::cepExterior($client) === '') {
+            $faltam[] = 'codigo postal';
+        }
+        if ($faltam) {
+            return 'Complete o cadastro do cliente no exterior ' . $nome . ': ' . implode(', ', $faltam) . '.';
+        }
+
+        $temNif = self::resolveTomadorDocumentoFromClient($client)['tipo'] === 'nif';
+        foreach (self::OPCOES_EXTERIOR as $chave => $opcao) {
+            if (($chave === 'exp_sem_nif' && $temNif) || $this->opcaoExterior($chave) !== '') {
+                continue;
+            }
+            return 'Cliente no exterior: configure "' . $opcao[0] . '" no addon, conforme a contabilidade.'
+                . ($chave === 'exp_sem_nif' ? ' Ou informe o numero fiscal (NIF) do cliente ' . $nome . '.' : '');
+        }
+        return $this->validarExportacao($client, $nome);
+    }
+
+    /**
+     * Pais estrangeiro nao prova exportacao: o resultado do servico precisa ocorrer fora do Brasil
+     * (LC 116/2003, art. 2, paragrafo unico; LC 214/2025, art. 80). A equipe confirma cliente a cliente.
+     */
+    private function validarExportacao(array $client, string $nome): ?string
+    {
+        $cClassTrib = trim((string)($this->config['exp_ibscbs_cclasstrib'] ?? self::EXP_IBSCBS['ibscbs_cclasstrib']));
+        if (!$this->exportacaoDeServico($client) && $cClassTrib !== self::EXP_IBSCBS['ibscbs_cclasstrib']) {
+            return null;
+        }
+        if ($this->opcaoExterior('exp_md_prestacao') === '2') {
+            return 'Cliente no exterior: o modo de prestacao "2 - Consumo no Brasil" nao combina com exportacao '
+                . '(ISSQN 3 ou cClassTrib 410004). Corrija as opcoes Exterior no addon.';
+        }
+        $lista = trim((string)($this->config['exp_clientes_resultado'] ?? ''));
+        if ($lista !== '' && !preg_match('/^[1-9]\d*(\s*,\s*[1-9]\d*)*$/D', $lista)) {
+            return 'O campo "Exterior - Clientes com resultado fora do Brasil" deve ter so os IDs dos clientes, separados por virgula.';
+        }
+        $id = (string)($client['id'] ?? '');
+        if ($id === '' || !in_array($id, preg_split('/\s*,\s*/', $lista), true)) {
+            return 'Exportacao nao confirmada para o cliente ' . $nome . ' (ID ' . ($id ?: 'desconhecido') . '). Se ele usa o servico '
+                . 'fora do Brasil, inclua o ID em "Exterior - Clientes com resultado fora do Brasil". Se o resultado ocorre no Brasil, '
+                . 'ha ISS: consulte a contabilidade antes de emitir.';
+        }
+        return null;
+    }
+
     /**
      * Valida documento do tomador antes da emissao.
      * Retorna mensagem de erro ou null se OK.
@@ -355,18 +482,12 @@ class NfseXmlBuilder
         }
 
         if (self::isClienteBrasileiro($client)) {
-            $nome = trim($client['companyname'] ?: trim(($client['firstname'] ?? '') . ' ' . ($client['lastname'] ?? '')));
             return 'CPF/CNPJ do tomador nao informado ou invalido para o cliente '
-                . ($nome !== '' ? $nome : ('#' . ($client['id'] ?? '?')))
+                . self::nomeCliente($client)
                 . '. Cadastre o campo personalizado CPF/CNPJ no perfil do cliente no WHMCS.';
         }
 
         return null;
-    }
-
-    private function resolveTomadorDocumento(array $client)
-    {
-        return self::resolveTomadorDocumentoFromClient($client);
     }
 
     /**
@@ -377,8 +498,7 @@ class NfseXmlBuilder
      */
     private static function resolveTomadorDocumentoFromClient(array $client)
     {
-        $raw    = trim($client['tax_id'] ?? '');
-        $digits = preg_replace('/\D/', '', $raw);
+        $raw = trim($client['tax_id'] ?? '');
 
         // Pais primeiro: VAT estrangeiro com 11/14 digitos nao e CPF/CNPJ.
         if (!self::isClienteBrasileiro($client)) {
@@ -386,20 +506,93 @@ class NfseXmlBuilder
             if ($nif !== '') {
                 return array('tipo' => 'nif', 'valor' => substr($nif, 0, 40));
             }
-            return array('tipo' => 'cnaonif', 'valor' => '0');
+            return array('tipo' => 'cnaonif', 'valor' => ''); // o motivo vem de exp_sem_nif
         }
 
-        if (strlen($digits) === 14) {
-            return array('tipo' => 'cnpj', 'valor' => $digits);
-        }
-        if (strlen($digits) === 11) {
-            return array('tipo' => 'cpf', 'valor' => $digits);
-        }
-
-        return array('tipo' => 'invalido', 'valor' => '');
+        return NfseDocumento::identificar($raw);
     }
 
-    private static function isClienteBrasileiro(array $client)
+    private static function nomeCliente(array $client): string
+    {
+        $nome = trim(($client['companyname'] ?? '') ?: trim(($client['firstname'] ?? '') . ' ' . ($client['lastname'] ?? '')));
+        return $nome !== '' ? $nome : ('#' . ($client['id'] ?? '?'));
+    }
+
+    // --- Cliente no exterior -------------------------------------------------
+
+    /** Codigo da moeda na tabela do Banco Central (tpMoeda). */
+    private const MOEDAS = array('BRL' => '790', 'USD' => '220');
+
+    private const EXP_IBSCBS = array('ibscbs_cst' => '410', 'ibscbs_cclasstrib' => '410004', 'ibscbs_cindop' => '');
+
+    /** Vale quando a opcao nunca foi salva no painel. exp_sem_nif depende de cada cliente e nao tem padrao. */
+    private const PADRAO_EXTERIOR = array('exp_trib_issqn' => '3', 'exp_md_prestacao' => '1', 'exp_mdic' => '0');
+
+    /** [nome do campo no addon, codigo => texto da opcao no painel]. */
+    private const OPCOES_EXTERIOR = array(
+        'exp_trib_issqn'   => array('Exterior - Tributacao do ISSQN', array('1' => 'Operacao tributavel', '3' => 'Exportacao de servico')),
+        'exp_md_prestacao' => array('Exterior - Modo de Prestacao', array('1' => 'Transfronteirico', '2' => 'Consumo no Brasil',
+            '3' => 'Movimento temporario de pessoas fisicas', '4' => 'Consumo no exterior')),
+        'exp_mdic'         => array('Exterior - Compartilhar com o MDIC', array('0' => 'Nao enviar', '1' => 'Enviar')),
+        'exp_sem_nif'      => array('Exterior - Cliente sem NIF', array('1' => 'Dispensado do NIF', '2' => 'Nao exigencia do NIF')), // 0 e recusado (E0226)
+    );
+
+    private function opcaoExterior(string $chave): string
+    {
+        $valor = trim((string)($this->config[$chave] ?? self::PADRAO_EXTERIOR[$chave] ?? ''));
+        foreach (self::OPCOES_EXTERIOR[$chave][1] as $codigo => $texto) {
+            if ($valor === (string)$codigo || $valor === $codigo . ' - ' . $texto) {
+                return (string)$codigo;
+            }
+        }
+        return '';
+    }
+
+    /** Nota de exportacao (tribISSQN = 3): nao ha ISS devido. */
+    public function exportacaoDeServico(array $client): bool
+    {
+        return !self::isClienteBrasileiro($client) && $this->opcaoExterior('exp_trib_issqn') === '3';
+    }
+
+    /** Obrigatorio para tomador no exterior (E0330). */
+    private function buildComExtXml(array $invoice): string
+    {
+        $cambio = $invoice['cambio'] ?? null;
+        return '<comExt>'
+            . '<mdPrestacao>' . $this->opcaoExterior('exp_md_prestacao') . '</mdPrestacao>'
+            . '<vincPrest>0</vincPrest>'       // sem vinculo societario com o cliente
+            . '<tpMoeda>' . self::MOEDAS[$cambio ? 'USD' : 'BRL'] . '</tpMoeda>'
+            . '<vFatura>' . number_format((float)($cambio['valor'] ?? $invoice['total']), 2, '.', '') . '</vFatura>' // na moeda de tpMoeda
+            . '<mecAFComexP>01</mecAFComexP>'  // nenhum mecanismo de fomento
+            . '<mecAFComexT>01</mecAFComexT>'
+            . '<movTempBens>1</movTempBens>'   // sem movimentacao temporaria de bens
+            . '<mdic>' . $this->opcaoExterior('exp_mdic') . '</mdic>'
+            . '</comExt>';
+    }
+
+    /**
+     * Momento informado na DPS, em Brasilia. Subtrai 10 min para evitar E0008 (relogio adiantado).
+     * A SEFIN parece ignorar o offset +00:00 e comparar o texto, entao o fuso e sempre -03:00.
+     * A margem nunca volta para o dia anterior, que mudaria a competencia e a cotacao do dolar.
+     */
+    public static function momentoEmissao(?int $agora = null): \DateTimeImmutable
+    {
+        $real     = (new \DateTimeImmutable('@' . ($agora ?? time())))->setTimezone(new \DateTimeZone('America/Sao_Paulo'));
+        $informado = $real->modify('-600 seconds');
+        return $informado->format('Y-m-d') === $real->format('Y-m-d') ? $informado : $real->setTime(0, 0);
+    }
+
+    private static function paisIso(array $client): string
+    {
+        return strtoupper(trim((string)($client['country'] ?? '')));
+    }
+
+    private static function cepExterior(array $client): string
+    {
+        return trim(substr(preg_replace('/[^A-Za-z0-9\- ]/', '', trim((string)($client['postcode'] ?? ''))), 0, 11));
+    }
+
+    public static function isClienteBrasileiro(array $client)
     {
         $country = strtolower(trim($client['country'] ?? ''));
         if ($country === '' || $country === 'br' || $country === 'brazil' || $country === 'brasil') {
@@ -430,7 +623,7 @@ class NfseXmlBuilder
 
         $x = '<toma>';
 
-        $docInfo = $this->resolveTomadorDocumento($client);
+        $docInfo = self::resolveTomadorDocumentoFromClient($client);
         switch ($docInfo['tipo']) {
             case 'cnpj':
                 $x .= '<CNPJ>' . $docInfo['valor'] . '</CNPJ>';
@@ -442,19 +635,16 @@ class NfseXmlBuilder
                 $x .= '<NIF>' . htmlspecialchars($docInfo['valor'], ENT_QUOTES, 'UTF-8') . '</NIF>';
                 break;
             case 'cnaonif':
-                $x .= '<cNaoNIF>' . $docInfo['valor'] . '</cNaoNIF>';
+                $x .= '<cNaoNIF>' . $this->opcaoExterior('exp_sem_nif') . '</cNaoNIF>';
                 break;
         }
 
         $x .= '<xNome>' . htmlspecialchars($nome, ENT_QUOTES, 'UTF-8') . '</xNome>';
         $x .= '<end>';
-        $cMun = '';
         if (self::isClienteBrasileiro($client)) {
             $cep = str_pad(preg_replace('/\D/', '', $client['postcode'] ?? ''), 8, '0', STR_PAD_LEFT);
-            $ibgeByCep = $this->getCodMunIBGEByCep($cep);
-            $cMun = $ibgeByCep ?: $this->getCodMunIBGE($client['city'] ?? '', $client['state'] ?? '');
             $x .= '<endNac>';
-            $x .= '<cMun>' . $cMun . '</cMun>';
+            $x .= '<cMun>' . $this->codigoMunicipio($client) . '</cMun>';
             $x .= '<CEP>' . $cep . '</CEP>';
             $x .= '</endNac>';
         } else {
@@ -478,7 +668,18 @@ class NfseXmlBuilder
 
         $x .= '</toma>';
 
-        return array($x, $cMun);
+        return $x;
+    }
+
+    /** Codigo IBGE pelo CEP ou, sem ele, por cidade/UF. Null se nao identificar: nunca usa o do prestador. */
+    private function codigoMunicipio(array $client): ?string
+    {
+        $cep = str_pad(preg_replace('/\D/', '', $client['postcode'] ?? ''), 8, '0', STR_PAD_LEFT);
+        if (!array_key_exists($cep, $this->municipioPorCep)) {
+            $this->municipioPorCep[$cep] = $this->getCodMunIBGEByCep($cep);
+        }
+        return $this->municipioPorCep[$cep]
+            ?: NfseMunicipios::codigo((string)($client['city'] ?? ''), (string)($client['state'] ?? ''));
     }
 
     private function dropdownVal($v)
@@ -491,7 +692,7 @@ class NfseXmlBuilder
 
     /**
      * Retorna codigo IBGE do municipio consultando o CEP via ViaCEP.
-     * Se a consulta falhar, usa mapa estatico como fallback.
+     * Null se o CEP nao existir ou a consulta falhar.
      */
     private function getCodMunIBGEByCep($cep)
     {
@@ -504,7 +705,10 @@ class NfseXmlBuilder
         $cache = $this->readCepCache();
         $cached = $cache[$cepClean] ?? null;
         if (is_array($cached) && !empty($cached['expires_at']) && $cached['expires_at'] > time()) {
-            return $cached['ibge'] ?: null;
+            // Ate a 1.8.3, falha de rede ficava gravada como CEP sem municipio: so vale com 'inexistente'.
+            if (!empty($cached['ibge']) || !empty($cached['inexistente'])) {
+                return $cached['ibge'] ?: null;
+            }
         }
 
         // Tenta consultar ViaCEP (timeout curto para nao travar emissao)
@@ -519,11 +723,13 @@ class NfseXmlBuilder
                     'expires_at' => time() + 2592000,
                 );
                 $this->writeCepCache($cache);
-                return $data['ibge'];
+                return $cache[$cepClean]['ibge'];
+            }
+            if (!empty($data['erro'])) {
+                $cache[$cepClean] = array('ibge' => null, 'inexistente' => true, 'expires_at' => time() + 86400);
+                $this->writeCepCache($cache);
             }
         }
-        $cache[$cepClean] = array('ibge' => null, 'expires_at' => time() + 86400);
-        $this->writeCepCache($cache);
         return null;
     }
 
@@ -547,121 +753,21 @@ class NfseXmlBuilder
         @file_put_contents($path, json_encode($cache));
     }
 
+    /** Os quatro campos sao obrigatorios no XSD e ja foram conferidos em validarCliente(). */
     private function buildEndExtXml(array $client): string
     {
-        $pais = strtoupper(trim((string)($client['country'] ?? '')));
-        if ($pais === 'BRAZIL' || $pais === 'BRASIL') {
-            $pais = 'BR';
-        }
-        if (strlen($pais) !== 2) {
-            $pais = 'EX';
-        }
-        $cEndPost = preg_replace('/[^A-Za-z0-9\- ]/', '', (string)($client['postcode'] ?? ''));
-        $xCidade  = mb_substr(trim((string)($client['city'] ?? '')), 0, 60, 'UTF-8');
-        $xEst     = mb_substr(trim((string)($client['state'] ?? '')), 0, 60, 'UTF-8');
-
-        $x = '<endExt>';
-        $x .= '<cPais>' . htmlspecialchars($pais, ENT_QUOTES, 'UTF-8') . '</cPais>';
-        if ($cEndPost !== '') {
-            $x .= '<cEndPost>' . htmlspecialchars(mb_substr($cEndPost, 0, 11, 'UTF-8'), ENT_QUOTES, 'UTF-8') . '</cEndPost>';
-        }
-        if ($xCidade !== '') {
-            $x .= '<xCidade>' . htmlspecialchars($xCidade, ENT_QUOTES, 'UTF-8') . '</xCidade>';
-        }
-        if ($xEst !== '') {
-            $x .= '<xEstProvReg>' . htmlspecialchars($xEst, ENT_QUOTES, 'UTF-8') . '</xEstProvReg>';
-        }
-        $x .= '</endExt>';
-        return $x;
+        $xCidade = mb_substr(trim((string)$client['city']), 0, 60, 'UTF-8');
+        $xEst    = mb_substr(trim((string)$client['state']), 0, 60, 'UTF-8');
+        return '<endExt>'
+            . '<cPais>' . self::paisIso($client) . '</cPais>'
+            . '<cEndPost>' . self::cepExterior($client) . '</cEndPost>'
+            . '<xCidade>' . htmlspecialchars($xCidade, ENT_QUOTES, 'UTF-8') . '</xCidade>'
+            . '<xEstProvReg>' . htmlspecialchars($xEst, ENT_QUOTES, 'UTF-8') . '</xEstProvReg>'
+            . '</endExt>';
     }
 
     private function cepCachePath(): string
     {
         return NfseStorage::cacheDir((array)$this->config) . DIRECTORY_SEPARATOR . 'viacep_ibge.json';
-    }
-
-    private function getCodMunIBGE($city, $state)
-    {
-        // Mapa estatico com principais cidades (ASCII puro, sem acentos)
-        $map = array(
-            'MG' => array('belo horizonte'=>'3106200','contagem'=>'3118601','betim'=>'3106705',
-                'uberlandia'=>'3170206','juiz de fora'=>'3136702','montes claros'=>'3143302',
-                'governador valadares'=>'3127701','ipatinga'=>'3131307','sete lagoas'=>'3166600',
-                'divinopolis'=>'3121605'),
-            'SP' => array('sao paulo'=>'3550308','campinas'=>'3509502','guarulhos'=>'3518800',
-                'santo andre'=>'3547809','osasco'=>'3534401','sao bernardo do campo'=>'3548708',
-                'santos'=>'3548500','sorocaba'=>'3552205','ribeirao preto'=>'3543402',
-                'sao jose dos campos'=>'3549904','mogi das cruzes'=>'3530706',
-                'bauru'=>'3506003','jundiai'=>'3525904'),
-            'RJ' => array('rio de janeiro'=>'3304557','niteroi'=>'3303302',
-                'nova iguacu'=>'3303500','duque de caxias'=>'3301702','sao goncalo'=>'3304904',
-                'campos dos goytacazes'=>'3301009','petropolis'=>'3303906'),
-            'RS' => array('porto alegre'=>'4314902','caxias do sul'=>'4305108',
-                'pelotas'=>'4314407','canoas'=>'4304606','santa maria'=>'4316907',
-                'novo hamburgo'=>'4313409','sao leopoldo'=>'4318705'),
-            'PR' => array('curitiba'=>'4106902','maringa'=>'4115200','londrina'=>'4113700',
-                'foz do iguacu'=>'4108304','cascavel'=>'4104808','sao jose dos pinhais'=>'4125506',
-                'colombo'=>'4105805','ponta grossa'=>'4119905','guarapuava'=>'4109401',
-                'paranagua'=>'4118204','apucarana'=>'4101408','campo mourao'=>'4103604'),
-            'SC' => array('florianopolis'=>'4205407','joinville'=>'4209102',
-                'blumenau'=>'4202404','sao jose'=>'4216602','criciuma'=>'4204608',
-                'chapeco'=>'4204202','itajai'=>'4207304','jaragua do sul'=>'4208906'),
-            'BA' => array('salvador'=>'2927408','feira de santana'=>'2910800',
-                'vitoria da conquista'=>'2933307','camacan'=>'2905701','ilheus'=>'2913606'),
-            'PE' => array('recife'=>'2611606','caruaru'=>'2604106','olinda'=>'2609600',
-                'paulista'=>'2610707','jaboatao dos guararapes'=>'2607901'),
-            'CE' => array('fortaleza'=>'2304400','caucaia'=>'2303709','juazeiro do norte'=>'2307304',
-                'maracanau'=>'2307650','sobral'=>'2312908'),
-            'AM' => array('manaus'=>'1302603','parintins'=>'1303403'),
-            'GO' => array('goiania'=>'5208707','aparecida de goiania'=>'5201405',
-                'anapolis'=>'5201108','rio verde'=>'5218805'),
-            'DF' => array('brasilia'=>'5300108'),
-            'ES' => array('vitoria'=>'3205309','vila velha'=>'3205150','cariacica'=>'3201308',
-                'serra'=>'3205010','cachoeiro de itapemirim'=>'3200904'),
-            'MT' => array('cuiaba'=>'5103403','varzea grande'=>'5108402','sinop'=>'5107206'),
-            'MS' => array('campo grande'=>'5002704','dourados'=>'5003702','tres lagoas'=>'5008305'),
-            'PA' => array('belem'=>'1501402','ananindeua'=>'1500800','santarem'=>'1506807'),
-            'MA' => array('sao luis'=>'2111300','imperatriz'=>'2105302'),
-            'PB' => array('joao pessoa'=>'2507507','campina grande'=>'2504009'),
-            'RN' => array('natal'=>'2408102','mossoro'=>'2408003'),
-            'AL' => array('maceio'=>'2704302','arapiraca'=>'2700300'),
-            'PI' => array('teresina'=>'2211001','parnaiba'=>'2207702'),
-            'SE' => array('aracaju'=>'2800308','nossa senhora do socorro'=>'2804706'),
-            'RO' => array('porto velho'=>'1100205','ji-parana'=>'1100122'),
-            'AC' => array('rio branco'=>'1200401'),
-            'AP' => array('macapa'=>'1600303'),
-            'TO' => array('palmas'=>'1721000','araguaina'=>'1702109'),
-            'RR' => array('boa vista'=>'1400100'),
-        );
-
-        // Normaliza nome: lowercase + remove acentos via transliteracao simples
-        $n = strtolower(trim($city));
-        // Substitui caracteres acentuados codificados em UTF-8
-        // Mapeia caracteres acentuados UTF-8 para ASCII via strtr
-        // Cada chave e uma sequencia UTF-8 de 2 bytes representada como hex literal
-        $pairs = array(
-            "\xc3\xa0"=>'a', "\xc3\xa1"=>'a', "\xc3\xa2"=>'a', "\xc3\xa3"=>'a', "\xc3\xa4"=>'a',
-            "\xc3\xa8"=>'e', "\xc3\xa9"=>'e', "\xc3\xaa"=>'e', "\xc3\xab"=>'e',
-            "\xc3\xac"=>'i', "\xc3\xad"=>'i', "\xc3\xae"=>'i', "\xc3\xaf"=>'i',
-            "\xc3\xb2"=>'o', "\xc3\xb3"=>'o', "\xc3\xb4"=>'o', "\xc3\xb5"=>'o',
-            "\xc3\xb9"=>'u', "\xc3\xba"=>'u', "\xc3\xbb"=>'u', "\xc3\xbc"=>'u',
-            "\xc3\xa7"=>'c', "\xc3\x83"=>'a', "\xc3\x87"=>'c',
-            "\xc3\x80"=>'a', "\xc3\x81"=>'a', "\xc3\x82"=>'a',
-            "\xc3\x88"=>'e', "\xc3\x89"=>'e', "\xc3\x8a"=>'e',
-            "\xc3\x8c"=>'i', "\xc3\x8d"=>'i',
-            "\xc3\x92"=>'o', "\xc3\x93"=>'o', "\xc3\x94"=>'o', "\xc3\x95"=>'o',
-            "\xc3\x99"=>'u', "\xc3\x9a"=>'u',
-        );
-        $n = strtr($n, $pairs);
-        // Remove qualquer caracter nao ASCII restante
-        $n = preg_replace('/[^a-z0-9 \-]/', '', $n);
-        $s = strtoupper(trim($state));
-
-        if (isset($map[$s][$n])) {
-            return $map[$s][$n];
-        }
-
-        // Fallback: codigo IBGE do municipio configurado (prestacao)
-        return preg_replace('/\D/', '', $this->config['codigo_municipio_prestacao'] ?? '3106200');
     }
 }

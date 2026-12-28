@@ -19,6 +19,7 @@ require_once __DIR__ . '/NfseSigner.php';
 require_once __DIR__ . '/NfseApiClient.php';
 require_once __DIR__ . '/NfseEmissionPolicy.php';
 require_once __DIR__ . '/NfseStorage.php';
+require_once __DIR__ . '/NfsePtax.php';
 
 use WHMCS\Database\Capsule;
 
@@ -32,12 +33,14 @@ class NfseService
     private $certMgr;
     private $builder;
     private $api;
+    private $ptax;
 
     public function __construct($config)
     {
         $this->config  = $config;
         $this->certMgr = new CertManager((array)$config);
         $this->builder = new NfseXmlBuilder($config);
+        $this->ptax    = new NfsePtax();
     }
 
     private function debugEnabled(): bool
@@ -123,6 +126,10 @@ class NfseService
             });
         } catch (NfseAlreadyEmittedException $e) {
             return array('success' => false, 'message' => $e->getMessage());
+        } catch (NfseClienteInvalidoException | NfsePtaxException $e) {
+            // Lancadas antes de gravar a DPS. Uma DPS pendente e reenviada sem passar por aqui.
+            $this->log('error', 'emissao', $e->getMessage(), array(), $invoiceId);
+            return array('success' => false, 'message' => $e->getMessage());
         } catch (\Throwable $e) {
             $this->log('error', 'emissao', 'Excecao: ' . $e->getMessage(),
                 array('class' => get_class($e)), $invoiceId);
@@ -160,11 +167,6 @@ class NfseService
             return array('success' => false, 'message' => 'Cliente nao encontrado para a fatura #' . $invoiceId . '.');
         }
 
-        $docError = NfseXmlBuilder::validarDocumentoTomador($client);
-        if ($docError) {
-            return array('success' => false, 'message' => $docError);
-        }
-
         $base = NfseEmissionPolicy::valorServico($invoice);
         if (!$base['ok']) {
             $this->log('error', 'emissao', $base['message'],
@@ -175,12 +177,11 @@ class NfseService
         $certs  = $this->certMgr->read();
         $signer = new NfseSigner($certs);
 
-        $valorIss    = round($invoice['total'] * ((float)($this->config['aliquota_iss'] ?? 2) / 100), 2);
         $hasValorIss = in_array('valor_iss', Capsule::schema()->getColumnListing('mod_nfse_nacional'), true);
         $offset      = max(1, (int)($this->config['ndps_offset'] ?? 1));
 
         [$recordId, $nDps, $xmlAssinado] = Capsule::transaction(
-            function () use ($invoice, $client, $invoiceId, $signer, $valorIss, $hasValorIss, $offset) {
+            function () use ($invoice, $client, $invoiceId, $signer, $hasValorIss, $offset) {
                 $existing = Capsule::table('mod_nfse_nacional')
                     ->where('invoice_id', $invoiceId)
                     ->lockForUpdate()
@@ -208,6 +209,11 @@ class NfseService
                     );
                 }
 
+                $invoice  = $this->emReais($invoice, $client);
+                $valorIss = $this->builder->exportacaoDeServico($client)
+                    ? 0.0
+                    : round($invoice['total'] * ((float)($this->config['aliquota_iss'] ?? 2) / 100), 2);
+
                 $xmlAssinado = $this->buildAndSignDps($invoice, $client, $nDps, $signer);
                 $recordId = $this->persistPendente(
                     $existing,
@@ -225,7 +231,7 @@ class NfseService
 
         $this->debugWrite('debug_dps_' . $invoiceId . '.xml', $xmlAssinado);
 
-        $cnpj     = preg_replace('/\D/', '', $this->config['cnpj']);
+        $cnpj     = NfseDocumento::normalizar($this->config['cnpj']);
         $response = $this->getApi()->emitir($xmlAssinado, $cnpj);
 
         if ($response['success']) {
@@ -321,6 +327,23 @@ class NfseService
             $this->logSafeResponse($response), $invoiceId);
 
         return array('success' => false, 'message' => 'Erro ao emitir NFS-e: ' . $response['error']);
+    }
+
+    /** Fatura em dolar: troca o total por reais e guarda em 'cambio' o que a DPS precisa informar. */
+    private function emReais(array $invoice, array $client): array
+    {
+        if ($client['moeda'] !== 'USD') {
+            return $invoice; // buildDps recusa as demais moedas
+        }
+        $erro = $this->builder->validarCliente($client); // cadastro com erro nao depende do Banco Central
+        if ($erro !== null) {
+            throw new NfseClienteInvalidoException($erro);
+        }
+        $emissao = NfseXmlBuilder::momentoEmissao();
+        $cotacao = $this->ptax->venda($emissao);
+        $invoice['cambio'] = $cotacao + array('valor' => (float)$invoice['total'], 'emissao' => $emissao);
+        $invoice['total']  = round($invoice['total'] * $cotacao['taxa'], 2);
+        return $invoice;
     }
 
     private function buildAndSignDps(array $invoice, array $client, int $nDps, NfseSigner $signer): string
@@ -594,6 +617,10 @@ class NfseService
 
         // Sem campo personalizado, usa o Tax ID nativo do perfil (tblclients.tax_id).
         $client['tax_id'] = $taxId !== '' ? $taxId : trim((string)($client['tax_id'] ?? ''));
+
+        // A fatura do WHMCS usa a moeda do cliente. Vazio = nao identificada, e validarCliente recusa.
+        $moeda = Capsule::table('tblcurrencies')->where('id', (int)($client['currency'] ?? 0))->value('code');
+        $client['moeda'] = strtoupper(trim((string)$moeda));
 
         return $client;
     }

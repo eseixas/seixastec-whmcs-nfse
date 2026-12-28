@@ -4,7 +4,7 @@
  * Emissao de Nota Fiscal de Servico Eletronica
  * Padrao: NFSe Nacional SPED v1.02 | API REST SefinNacional
  *
- * @version 1.8.3
+ * @version 1.9.0
  */
 
 if (!defined("WHMCS")) {
@@ -20,7 +20,7 @@ function nfse_nacional_config()
     return [
         'name'        => 'NFSE Nacional',
         'description' => 'Emissao de NFS-e via API REST NFSe Nacional (SefinNacional SPED v1.02)',
-        'version'     => '1.8.3',
+        'version'     => '1.9.0',
         'author'      => '',
         'language'    => 'portuguese-br',
         'fields'      => [
@@ -29,7 +29,7 @@ function nfse_nacional_config()
                 'FriendlyName' => 'CNPJ do Prestador',
                 'Type'         => 'text',
                 'Size'         => '20',
-                'Description'  => 'Somente numeros. Ex: 00000000000000',
+                'Description'  => 'Com ou sem pontuacao. Aceita o CNPJ alfanumerico. Ex: 00000000000000',
             ],
             'im' => [
                 'FriendlyName' => 'Inscricao Municipal',
@@ -118,6 +118,63 @@ function nfse_nacional_config()
                 'Size'         => '8',
                 'Default'      => '100301',
                 'Description'  => 'Indicador da operacao (Anexo VII/VIII). 100301 = demais servicos, local do adquirente (itens 01.xx).',
+            ],
+            // -- Cliente no exterior: padrao = exportacao do item 01.08, usado pelo cliente fora do Brasil ---
+            'exp_trib_issqn' => [
+                'FriendlyName' => 'Exterior - Tributacao do ISSQN',
+                'Type'         => 'dropdown',
+                'Options'      => 'Nao configurado,1 - Operacao tributavel,3 - Exportacao de servico',
+                'Default'      => '3 - Exportacao de servico',
+                'Description'  => 'Vale para todo cliente com pais diferente do Brasil. 3 = o cliente usa o servico fora do Brasil, sem ISS. Se o resultado ocorre no Brasil, ha ISS: use 1.',
+            ],
+            'exp_clientes_resultado' => [
+                'FriendlyName' => 'Exterior - Clientes com resultado fora do Brasil',
+                'Type'         => 'text',
+                'Size'         => '60',
+                'Default'      => '',
+                'Description'  => 'IDs dos clientes do WHMCS, separados por virgula, que voce confirmou que usam o servico fora do Brasil. Sem o ID aqui, a nota de exportacao e recusada.',
+            ],
+            'exp_md_prestacao' => [
+                'FriendlyName' => 'Exterior - Modo de Prestacao',
+                'Type'         => 'dropdown',
+                'Options'      => 'Nao configurado,1 - Transfronteirico,2 - Consumo no Brasil,3 - Movimento temporario de pessoas fisicas,4 - Consumo no exterior',
+                'Default'      => '1 - Transfronteirico',
+                'Description'  => 'Campo mdPrestacao. 1 = servico feito no Brasil e entregue pela internet a cliente no exterior.',
+            ],
+            'exp_mdic' => [
+                'FriendlyName' => 'Exterior - Compartilhar com o MDIC',
+                'Type'         => 'dropdown',
+                'Options'      => 'Nao configurado,0 - Nao enviar,1 - Enviar',
+                'Default'      => '0 - Nao enviar',
+                'Description'  => 'Indica se a nota deve ser disponibilizada ao MDIC (ministerio do comercio exterior).',
+            ],
+            'exp_sem_nif' => [
+                'FriendlyName' => 'Exterior - Cliente sem NIF',
+                'Type'         => 'dropdown',
+                'Options'      => 'Nao configurado,1 - Dispensado do NIF,2 - Nao exigencia do NIF',
+                'Default'      => 'Nao configurado',
+                'Description'  => 'Prefira cadastrar o numero fiscal no Tax ID do cliente. Este motivo vale para todos os clientes sem numero. Sem motivo, a emissao e recusada.',
+            ],
+            'exp_ibscbs_cst' => [
+                'FriendlyName' => 'Exterior - IBS/CBS CST',
+                'Type'         => 'text',
+                'Size'         => '5',
+                'Default'      => '410',
+                'Description'  => 'CST para cliente no exterior (3 digitos). 410 = imunidade e nao incidencia.',
+            ],
+            'exp_ibscbs_cclasstrib' => [
+                'FriendlyName' => 'Exterior - IBS/CBS cClassTrib',
+                'Type'         => 'text',
+                'Size'         => '8',
+                'Default'      => '410004',
+                'Description'  => 'Classificacao para cliente no exterior (6 digitos, deve comecar pelo CST). 410004 = exportacao de bens e servicos.',
+            ],
+            'exp_ibscbs_cindop' => [
+                'FriendlyName' => 'Exterior - IBS/CBS cIndOp',
+                'Type'         => 'text',
+                'Size'         => '8',
+                'Default'      => '',
+                'Description'  => 'Indicador da operacao para cliente no exterior (6 digitos). Deixe vazio se o CST nao for tributado (400, 410 ou 820).',
             ],
             'perc_trib_sn' => [
                 'FriendlyName' => 'Percentual Total de Tributos SN (%)',
@@ -296,6 +353,7 @@ function nfse_nacional_ensure_schema()
     NfseStorage::protectDir(NfseStorage::certDir($cfg));
     NfseStorage::protectDir(NfseStorage::debugDir($cfg));
     NfseStorage::protectDir(NfseStorage::cacheDir($cfg));
+    NfseStorage::protectDir(NfseStorage::fontesDir($cfg));
 
     $legacyCertDir = __DIR__ . '/certs';
     if (is_dir($legacyCertDir)) {
@@ -329,7 +387,7 @@ function nfse_nacional_activate()
     try {
         nfse_nacional_ensure_schema();
 
-        return ['status' => 'success', 'description' => 'Addon NFSE Nacional v1.8.3 instalado com sucesso!'];
+        return ['status' => 'success', 'description' => 'Addon NFSE Nacional v1.9.0 instalado com sucesso!'];
     } catch (\Exception $e) {
         return ['status' => 'error', 'description' => 'Erro: ' . $e->getMessage()];
     }

@@ -101,13 +101,41 @@ class NfseApiClient
                 . $chave . '"][*[local-name()="e101101"]])') == 1;
     }
 
+    /**
+     * Sem evento, a SEFIN responde 404 em JSON so com data, ambiente e versao (visto em Producao Restrita
+     * em 28/12/2026). Campo a mais ou a menos, valor invalido ou outro ambiente nao comprovam a ausencia.
+     */
+    private function respostaSemEvento($json): bool
+    {
+        if (!is_array($json) || count($json) !== 3
+            || !isset($json['dataHoraProcessamento'], $json['tipoAmbiente'], $json['versaoAplicativo'])) {
+            return false;
+        }
+        $ambiente = $json['tipoAmbiente'];
+        $data     = $json['dataHoraProcessamento'];
+        $versao   = $json['versaoAplicativo'];
+        if (!is_string($versao) || trim($versao) === '') {
+            return false;
+        }
+        if ((!is_int($ambiente) && !is_string($ambiente))
+            || (string)$ambiente !== ($this->baseUrl === self::URL_PRODUCAO ? '1' : '2')) {
+            return false;
+        }
+        if (!is_string($data) || !preg_match('/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-](0\d|1[0-3]):[0-5]\d|[+-]14:00)?\z/', $data, $m)) {
+            return false;
+        }
+        $lida = \DateTime::createFromFormat('!Y-m-d\TH:i:s', $m[1]);
+        return $lida !== false && $lida->format('Y-m-d\TH:i:s') === $m[1];
+    }
+
     // true = confirmado, false = ausente, null = resultado inconclusivo.
     public function consultarCancelamento($chave)
     {
         if (!preg_match('/^[0-9A-Z]{50}\z/', $chave)) return null;
         $r = $this->get($this->baseUrl . 'nfse/' . $chave . '/eventos/101101/1');
         $json = self::jsonBody($r['raw'] ?? '');
-        if (($r['http_code'] ?? 0) == 404 && (!empty($json['erro']) || !empty($json['erros']))) {
+        if (($r['http_code'] ?? 0) == 404
+            && (!empty($json['erro']) || !empty($json['erros']) || $this->respostaSemEvento($json))) {
             return false;
         }
         if (!$r['success']) return null;
@@ -212,11 +240,11 @@ class NfseApiClient
 
     /**
      * Recupera a NFS-e gerada a partir de uma DPS (ex.: apos E0014 ou timeout).
-     * GET /dps/{idDps} devolve so a chave; o XML vem de GET /nfse/{chave}.
+     * GET /dps/{42 numeros, sem o prefixo DPS (E2400)} devolve so a chave; o XML vem de GET /nfse/{chave}.
      */
     public function consultarPorIdDps($idDps, $dpsEnviada = null)
     {
-        $result = $this->get($this->baseUrl . 'dps/' . urlencode($idDps));
+        $result = $this->get($this->baseUrl . 'dps/' . urlencode(preg_replace('/^DPS/', '', $idDps)));
         if (!$result['success']) {
             return $result;
         }

@@ -609,7 +609,7 @@ class NfseController
             return;
         }
 
-        $cnpj = preg_replace('/\D/', '', $this->config['cnpj'] ?? '');
+        $cnpj = NfseDocumento::normalizar($this->config['cnpj'] ?? '');
 
         // Tenta buscar o XML diretamente do Emissor Nacional via API
         $api = null;
@@ -752,7 +752,7 @@ class NfseController
         $flash = '';
 
         render_diag:
-        $diag   = new NfseDiagnostico();
+        $diag   = new NfseDiagnostico((array)$this->config);
         $result = $diag->executar();
         $csrf   = $this->getCsrfToken();
 
@@ -1116,11 +1116,7 @@ class NfseController
 
     private function normalizeChaveUrl(string $chave): string
     {
-        if (preg_match('/^NFS(.{50})$/i', $chave, $mxc)) {
-            $chave = $mxc[1];
-        }
-        $digits = preg_replace('/\D/', '', $chave);
-        return substr(trim($digits ?: $chave), 0, 50);
+        return substr(preg_replace('/^NFS/', '', NfseDocumento::normalizar($chave)), 0, 50);
     }
 
     // =========================================================================
@@ -1564,8 +1560,7 @@ class NfseController
 
     private function formatCnpj(string $cnpj): string
     {
-        $c = preg_replace('/\D/', '', $cnpj);
-        return preg_replace('/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/', '$1.$2.$3/$4-$5', $c);
+        return htmlspecialchars(NfseDocumento::formatar($cnpj), ENT_QUOTES, 'UTF-8');
     }
 
     // --- URL de configuracaoo do addon ----------------------------------------

@@ -41,8 +41,8 @@ check($r['success'] === false, 'emissao recusa NFS-e de outra DPS');
 // Recuperacao pela DPS: GET /dps/{id} -> chave -> GET /nfse/{chave}
 $c = $api([[200, json_encode(['idDps' => $idDps, 'chaveAcesso' => $chave])], [200, $okNfse]]);
 $r = $c->consultarPorIdDps($idDps);
-check($c->chamadas === ['GET https://sefin.nfse.gov.br/v2/dps/' . $idDps, 'GET https://sefin.nfse.gov.br/v2/nfse/' . $chave],
-    'consulta da DPS usa /dps/{id} e depois /nfse/{chave}');
+check($c->chamadas === ['GET https://sefin.nfse.gov.br/v2/dps/' . substr($idDps, 3), 'GET https://sefin.nfse.gov.br/v2/nfse/' . $chave],
+    'consulta da DPS usa /dps/{id sem o prefixo DPS} e depois /nfse/{chave}');
 check($r['success'] && $r['numero_nfse'] === '765', 'consulta da DPS recupera a NFS-e');
 $r = $api([[200, json_encode(['chaveAcesso' => $chave])], [200, $okNfse]])->consultarPorIdDps('DPS9999');
 check($r['success'] === false && empty($r['chave_acesso']) && empty($r['nfse_xml']), 'consulta da DPS recusa NFS-e de outra DPS sem devolver a chave');
@@ -118,7 +118,40 @@ foreach ([
     [200, $listaEvento($doisPed), null],
     [404, '<html/>', null],
     [404, '{"erro":{"Codigo":"ausente"}}', false],
+    [404, '{"message":"Not Found"}', null],
+    [404, '{}', null],
     [500, $listaEvento($evento), null],
 ] as [$http,$body,$esperado]) {
     check($api([[$http,$body]])->consultarCancelamento($chave) === $esperado, 'consulta evento HTTP '.$http);
+}
+
+// Sem evento de cancelamento: campos da resposta real (Producao Restrita, 28/12/2026), com valores de exemplo
+$semEvento = fn(array $troca = []) => json_encode($troca + ['tipoAmbiente' => 1, 'versaoAplicativo' => '1.0', 'dataHoraProcessamento' => '2026-12-28T00:20:00.1234567-03:00']);
+foreach ([
+    'producao com ambiente 1'      => ['Producao', 404, $semEvento(), false],
+    'homologacao com ambiente 2'   => ['Producao Restrita (Testes)', 404, $semEvento(['tipoAmbiente' => 2]), false],
+    'producao com ambiente 2'      => ['Producao', 404, $semEvento(['tipoAmbiente' => 2]), null],
+    'homologacao com ambiente 1'   => ['Producao Restrita (Testes)', 404, $semEvento(), null],
+    'ambiente 0 e data falsa'      => ['Producao', 404, $semEvento(['tipoAmbiente' => 0, 'dataHoraProcessamento' => false]), null],
+    'ambiente verdadeiro'          => ['Producao', 404, $semEvento(['tipoAmbiente' => true]), null],
+    'data vazia e mensagem'        => ['Producao', 404, $semEvento(['dataHoraProcessamento' => '', 'message' => 'Not Found']), null],
+    'mensagem a mais'              => ['Producao', 404, $semEvento(['message' => 'Not Found']), null],
+    'lista de eventos'             => ['Producao', 404, $semEvento(['eventos' => []]), null],
+    'data impossivel'              => ['Producao', 404, $semEvento(['dataHoraProcessamento' => '2026-02-31T00:20:00-03:00']), null],
+    'hora impossivel'              => ['Producao', 404, $semEvento(['dataHoraProcessamento' => '2026-12-28T24:00:00-03:00']), null],
+    'fuso +99:99'                  => ['Producao', 404, $semEvento(['dataHoraProcessamento' => '2026-12-28T00:20:00+99:99']), null],
+    'fuso -03:60'                  => ['Producao', 404, $semEvento(['dataHoraProcessamento' => '2026-12-28T00:20:00-03:60']), null],
+    'fuso +14:01'                  => ['Producao', 404, $semEvento(['dataHoraProcessamento' => '2026-12-28T00:20:00+14:01']), null],
+    'data em UTC'                  => ['Producao', 404, $semEvento(['dataHoraProcessamento' => '2026-12-28T03:20:00Z']), false],
+    'sem versao'                   => ['Producao', 404, '{"tipoAmbiente":1,"dataHoraProcessamento":"2026-12-28T00:20:00-03:00"}', null],
+    'versao nula'                  => ['Producao', 404, $semEvento(['versaoAplicativo' => null]), null],
+    'versao em branco'             => ['Producao', 404, $semEvento(['versaoAplicativo' => ' ']), null],
+    'versao numerica'              => ['Producao', 404, $semEvento(['versaoAplicativo' => 1]), null],
+    'sem ambiente'                 => ['Producao', 404, '{"versaoAplicativo":"1.0","dataHoraProcessamento":"2026-12-28T00:20:00-03:00"}', null],
+    'sem data'                     => ['Producao', 404, '{"tipoAmbiente":1,"versaoAplicativo":"1.0"}', null],
+    'HTTP 200'                     => ['Producao', 200, $semEvento(), null],
+    'HTTP 500'                     => ['Producao', 500, $semEvento(), null],
+] as $caso => [$ambiente, $http, $corpo, $esperado]) {
+    $c = tap(new FakeSefinClient($ambiente, '', ''), [[$http, $corpo]]);
+    check($c->consultarCancelamento($chave) === $esperado, "consulta sem evento: $caso");
 }
